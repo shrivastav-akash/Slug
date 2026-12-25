@@ -19,19 +19,19 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 ## Phase 1a: Agent loop in a terminal
 
 - Goal: one command turns a prompt into files in a temporary folder.
-- Changes: `server/` project, starter app in `template/`, file tools, conversation storage as a local file, caps, usage log, prompt caching.
+- Changes: `server/` project, starter app in `template/`, file tools, conversation storage as a local file, caps, usage log, prompt caching. Also a 60-second limit on a silent model, and waiting as long as Google asks after a rate limit.
 - Test checklist:
-  - [ ] "Build a todo app" produces an app that type-checks and builds
-  - [ ] F1: a tiny step cap and a tiny time cap each end the turn cleanly
-  - [ ] F2: kill the process mid-tool, restart, and the next message works
-  - [ ] F3: simulated 429 and 503 responses are retried
-  - [ ] F4: a very low output limit never runs a cut-off tool request
-  - [ ] F5: edits with no match and with two matches return useful errors
-  - [ ] F6: `../x`, an absolute path, a symlink and `vite.config.ts` are all rejected
-  - [ ] F7: an old conversation still works after the system prompt changes
-  - [ ] F44: a used-up daily quota gives a clear message with the reset time, and isn't retried
-  - [ ] The usage log records input, cached, thinking and output tokens (caching starts at 4,096 tokens)
-- Status: not started
+  - [x] "Build a todo app" produces an app that type-checks and builds
+  - [x] F1: a tiny step cap and a tiny time cap each end the turn cleanly
+  - [x] F2: kill the process mid-tool, restart, and the next message works
+  - [x] F3: simulated 429 and 503 responses are retried
+  - [x] F4: a very low output limit never runs a cut-off tool request
+  - [x] F5: edits with no match and with two matches return useful errors
+  - [x] F6: `../x`, an absolute path, a symlink and `vite.config.ts` are all rejected
+  - [x] F7: an old conversation still works after the system prompt changes
+  - [x] F44: a used-up daily quota gives a clear message with the reset time, and isn't retried
+  - [x] The usage log records input, cached, thinking and output tokens (caching starts at 4,096 tokens)
+- Status: done 2026-12-26. F1 to F7 and F44 are covered by `npm test` in `server/`; F2 and F7 were also checked against the real Gemini API. A real daily-quota error has not been seen yet, so F44 relies on Google's documented error code.
 
 ## Phase 1b: Test prompts and model choice
 

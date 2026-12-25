@@ -1,6 +1,6 @@
 # Architecture
 
-_Last updated: 2026-12-26 · claude-opus-5-6 · **planned, nothing is built yet**_
+_Last updated: 2026-12-26 · claude-opus-5-6 · built so far: agent loop in `server/`, starter app in `template/`, test prompts in `evals/`_
 
 ## Map
 ```mermaid

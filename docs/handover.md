@@ -4,8 +4,8 @@
 
 _Rewrite this section each time. Last updated: 2026-12-26 · claude-opus-5-6_
 
-- **Working on:** phase 1a, the agent loop in a terminal.
-- **Done:** planning docs, limits changed to prompt counts, plan approved.
+- **Working on:** phase 1b, test prompts and model choice.
+- **Done:** phase 1a: the agent loop runs in a terminal. From `server/`: `npm test`, `npm run check`, and `node --env-file=../.env src/cli.ts <folder> "<message>"`.
 - **How to work:** build every phase in order without stopping, update docs, then one commit and tag per phase. Push only when the user says so.
 - **Gotchas:**
   - Run with `BUILD_MODEL=gemini-helium` in front of the command until `.env` is fixed; it still names a Claude model.

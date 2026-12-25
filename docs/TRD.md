@@ -24,11 +24,12 @@ The browser talks to the API. The API is the only part that holds secrets. It ca
 | Tool | Rules |
 |---|---|
 | `list_files`, `read_file`, `search_files` | Project folder only; long output is cut with a note |
-| `write_file`, `edit_file` | `edit_file` needs exactly one match; a miss returns the closest text |
+| `write_files`, `edit_file` | `write_files` takes several files at once, to save requests. `edit_file` needs exactly one match; a miss returns the closest text |
 | `delete_file`, `rename_file` | Same path rules as writing |
 | `add_packages(names)` | npm registry names only: no URLs, flags or paths. Runs with `--ignore-scripts` |
 | `get_errors` | Type check, dev server log and browser errors |
 
+- Tailwind's `@plugin` and `@config` are refused in written files, because they load JavaScript during a build.
 - **Writable paths are an allow-list:** `src/**`, `public/**` and `index.html`. Config files run as code during a build, so the agent can't write them.
 - Paths are resolved first, then checked, so `..` and symlinks can't escape.
 - There is no general shell tool.
@@ -53,6 +54,7 @@ The browser talks to the API. The API is the only part that holds secrets. It ca
 | Turn duration | 10 minutes | Below Render's 15-minute sleep |
 | Repair rounds per turn | 3, or fewer if an error repeats | Stops paying for no progress |
 | Output per model response | 16,000 tokens | Fits a large file |
+| Silence from the model | 60 seconds, then retry | Seen in testing: overloaded models accept a request and never answer |
 | Prompt size | 90,000 tokens | Keeps requests small; to be checked against the free per-minute token limit |
 | Turns at once, per project | 1 | Prevents conflicting edits |
 | Turns at once, all users | 3 | Small server memory |
@@ -83,7 +85,7 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 |---|---|---|---|
 | F1 | Agent loops | Step and time caps end the turn with a clear message | 1a |
 | F2 | Interrupted tool request breaks the next message | Append an error result on load | 1a |
-| F3 | Rate limit, overload (a 503 was seen in testing) or network failure | Retry with backoff, then end the turn and keep the work | 1a |
+| F3 | Rate limit, overload, network failure, or a model that goes silent | Drop a request after 60 silent seconds. Retry with backoff, waiting as long as Google asks, then end the turn and keep the work | 1a |
 | F4 | Output cut off at the token limit | Never run a cut-off tool request; tell the model to write smaller pieces | 1a |
 | F5 | `edit_file` text doesn't match, or matches twice | Return the closest text or the match count | 1a |
 | F6 | Path escape or config edit | Reject and explain | 1a |
@@ -178,7 +180,8 @@ Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `
 - **Free quota:** Google shows your limits only in AI Studio, so the number of prompts per day is unknown until you check.
 - **Privacy:** Google may use free-tier content to improve its products. Don't enter anything private.
 - **Quality:** Google recommends the paid Neon model for complex software work. Phase 1b tests whether Helium is enough.
-- **Overload:** a test request to Gemini Hydrogen returned a 503 on 2026-12-25.
+- **Overload:** on 2026-12-26 Helium often returned 503 or took 15 to 50 seconds for a small reply. Flash-Lite took about 1 second.
+- **Per-minute limit:** the free tier allows 250,000 input tokens a minute on Flash-Lite. Three long turns at once can reach it; they then wait and continue.
 - Free plans can change. Each was checked on 2026-12-25.
 - Not yet verified:
   - hot reload through E2B

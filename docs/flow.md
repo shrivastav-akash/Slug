@@ -1,6 +1,15 @@
 # Flow
 
-_Last updated: 2026-12-26 · claude-opus-5-6 · **planned; file and function names are added as each part is built**_
+_Last updated: 2026-12-26 · claude-opus-5-6 · names are added as each part is built; the rest is planned_
+
+## Inside one turn (built)
+`runTurn` in `server/src/agent/turn.ts`:
+1. `conversation.load()` reads the history. `unansweredCalls()` answers any tool request a crash left open.
+2. `model.reply()` in `model.ts` streams from Gemini and rebuilds complete steps. `replyWithRetries()` handles busy errors.
+3. The steps are saved, then `runTool()` in `tools.ts` checks and runs each request through a `Workspace`.
+4. It repeats until there are no tool requests, or a cap ends the turn.
+
+Path and package rules are in `paths.ts`. `server/src/cli.ts` runs a turn from a terminal; `evals/run.ts` runs the test prompts.
 
 ## A user sends a message
 1. Web posts the message to the API with the login token.
