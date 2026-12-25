@@ -21,8 +21,8 @@ From `server/`: `node --env-file=../.env src/build-template.ts`. Already done fo
 4. Open `https://<api>/health`. It should answer `{"ok":true}`.
 
 ## 4. Web app (Cloudflare Pages)
-1. In the environment, set `VITE_API_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to the live values.
-2. From `web/`: `npm run build`, then `../scripts/check-web-secrets.sh`.
+1. Put the live `VITE_API_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.production.local` (ignored by git). Without it, the build uses the local values from `.env.local`.
+2. From `web/`: `npm run build`, then `../scripts/check-web-build.sh`, which refuses a build with a secret or a local address in it.
 3. `npx wrangler pages deploy dist --project-name <name>`.
 
 ## 5. Daily keep-alive (Cloudflare)
@@ -37,7 +37,7 @@ Set `API_URL` in `keepalive/wrangler.jsonc`, then run `npx wrangler deploy` in `
 - [ ] Memory in Render's dashboard stays under 512 MB
 
 ## If Render is down: run the API at home (F30)
-1. Put the live Supabase values in a file such as `.env.production.local` (ignored by git), with `WEB_ORIGIN=http://localhost:5173`.
+1. Add the live `SUPABASE_URL` and `SUPABASE_SECRET_KEY` to `.env.production.local`, with `WEB_ORIGIN=http://localhost:5173`, `BUILD_MODEL` and `BUILD_THINKING`.
 2. In `server/`: `node --env-file=../.env --env-file=../.env.production.local src/index.ts`.
 3. In `web/`: run `npm run dev` with `VITE_API_URL=http://localhost:3000` and the live `VITE_SUPABASE_*` values.
 4. Suspend the Render service first. Two APIs on one database would mark each other's turns as interrupted.
