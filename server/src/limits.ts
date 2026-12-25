@@ -3,8 +3,10 @@ export const limits = {
   promptsPerDay: 30, // for all users together
   turnsAtOnce: 3,
   projectsPerUser: 5,
-  stepsPerTurn: 25,
-  turnMs: 10 * 60_000,
+  stepsPerTurn: 25, // repairs included
+  turnMs: 10 * 60_000, // repairs included
+  repairRounds: 3,
+  browserErrorsMs: 2_000, // how long an open page gets to report errors after a build
   /** A model request that sends nothing for this long is dropped and retried. */
   silenceMs: 60_000,
   outputTokens: 16_000,

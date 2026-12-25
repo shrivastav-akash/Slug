@@ -15,6 +15,8 @@ The parts around it, in `server/src/`:
 - `store.ts`: every database and storage call. `boxes.ts` and `sandbox.ts`: E2B.
 - `codes.ts`: every error code and its message.
 
+**Repair:** after each reply, `findErrors()` in `runner.ts` runs the build and adds errors the browser reported. While there are some, the loop asks the model again, up to three times. The reporter script is in `template/vite.config.ts` and exists only in the preview; `Preview.tsx` checks where each message came from before sending it to the API.
+
 In the web app, `web/src/`: `pages/Workspace.tsx` loads the project, and `lib/api.ts` `follow()` reads the live stream and reconnects. Every connection starts with the full state, which replaces what is on screen. `request()` waits for a sleeping API and refreshes an expired login.
 
 Path and package rules are in `paths.ts`. `server/src/cli.ts` runs a turn from a terminal; `evals/run.ts` runs the test prompts.

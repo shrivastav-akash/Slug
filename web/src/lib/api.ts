@@ -11,8 +11,8 @@ export type TurnStatus = 'running' | 'done' | 'stopped' | 'failed' | 'interrupte
 export type Turn = { id: string; kind: 'chat' | 'restore' | 'publish'; status: TurnStatus; created_at: string; error: { code: string; message: string } | null; message: string; entries: Entry[] }
 export type Version = { id: string; number: number; label: string; restored_from: number | null; size_bytes: number; checks_passed: boolean; turn_id: string | null; created_at: string }
 export type Project = ProjectSummary & { current_version_id: string | null; versions: Version[]; turns: Turn[] }
-export type Phase = 'starting' | 'working' | 'checking' | 'saving'
-export type LiveState = { turnId: string; phase: Phase; message: string; entries: Entry[]; preview: string | null; waiting: boolean }
+export type Phase = 'starting' | 'working' | 'checking' | 'repairing' | 'saving'
+export type LiveState = { turnId: string; phase: Phase; message: string; entries: Entry[]; preview: string | null; waiting: boolean; repair: number }
 export type LiveEvent = { type: 'state'; state: LiveState } | { type: 'text'; text: string } | { type: 'end'; status: TurnStatus; code: string | null; message: string | null }
 
 export class ApiError extends Error {

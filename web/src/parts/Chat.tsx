@@ -30,10 +30,11 @@ const TurnBlock = ({ message, children }: { message: string; children: ReactNode
   </article>
 )
 
-export function phaseLabel({ phase, entries, waiting }: LiveState): string {
+export function phaseLabel({ phase, entries, waiting, repair }: LiveState): string {
   if (waiting) return 'The model is busy. Trying again shortly'
   if (phase === 'starting') return 'Opening the workspace'
   if (phase === 'checking') return 'Checking the app'
+  if (phase === 'repairing') return `Fixing a problem (${repair} of 3)`
   if (phase === 'saving') return 'Saving this version'
   const last = entries.at(-1)
   return last?.type === 'tool' ? ({ write_files: 'Writing files', edit_file: 'Editing', add_packages: 'Adding packages', get_errors: 'Checking for errors' }[last.name] ?? 'Reading the project') : 'Thinking'

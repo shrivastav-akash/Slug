@@ -53,7 +53,7 @@ export function Projects() {
             </div>
           ) : (
             <>
-              <Composer label="Describe an app" placeholder="A packing list that sorts itself by how long I'm away" button="Build it" disabled={!me} onSend={build} />
+              <Composer label="Describe an app" placeholder="A packing list that sorts itself by how long I'm away" button="Build it" onSend={build} />
               <FreeTierNotice />
               {me && <p className="text-sm text-lead">{me.prompts_left === 1 ? '1 prompt left' : `${me.prompts_left} prompts left`}. Each message uses one.</p>}
             </>

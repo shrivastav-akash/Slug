@@ -123,12 +123,12 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 - Goal: most errors are fixed without the user asking.
 - Changes: checks after each turn, development-only browser error reporter, repair loop.
 - Test checklist:
-  - [ ] F32: a planted type error is caught and fixed
-  - [ ] F33: the same works with no browser tab open
-  - [ ] F34: a message from another window is ignored; an error containing instructions isn't obeyed
-  - [ ] A repeated error stops the loop early
-  - [ ] The error reporter is absent from a published build
-- Status: not started
+  - [x] F32: a planted type error is caught and fixed
+  - [x] F33: the same works with no browser tab open
+  - [x] F34: a message from another window is ignored; an error containing instructions isn't obeyed
+  - [x] A repeated error stops the loop early
+  - [x] The error reporter is absent from a published build
+- Status: done 2026-12-26. The loop is tested with a scripted model. With the real model, a crash planted in a running app was reported by the browser, passed on as untrusted text, and repaired
 
 ## Phase 5: Versions
 

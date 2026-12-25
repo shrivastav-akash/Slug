@@ -21,6 +21,8 @@ export type TurnResult = {
   code?: Extract<Code, 'step_limit' | 'time_limit' | 'cut_off' | 'too_long' | `model_${ModelErrorKind}`>
   /** False means the user got nothing for this turn, so the prompt is given back. */
   replied: boolean
+  /** Model replies used, so that repairs can share one limit with the turn they belong to. */
+  steps: number
 }
 
 export type TurnOptions = {
@@ -57,7 +59,8 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   const timeout = AbortSignal.timeout(limits.turnMs)
   const signal = AbortSignal.any([options.signal, timeout])
   let replied = false
-  const end = (status: TurnResult['status'], code?: TurnResult['code']): TurnResult => ({ status, code, replied })
+  let used = 0
+  const end = (status: TurnResult['status'], code?: TurnResult['code']): TurnResult => ({ status, code, replied, steps: used })
   const aborted = () => (options.signal.aborted ? end('stopped') : end('done', 'time_limit'))
 
   const steps = await conversation.load()
@@ -86,6 +89,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
       throw error
     }
     replied = true
+    used++
     emit({ type: 'usage', usage: reply.usage })
     promptTokens = reply.usage.input + reply.usage.output + reply.usage.thought
 

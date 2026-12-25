@@ -30,7 +30,7 @@ test('runs several tool requests in order and answers each one', async () => {
     reply(call('write_files', { files: [{ path: 'src/a.ts', content: '1' }] }), call('edit_file', { path: 'src/a.ts', old_text: '1', new_text: '2' })),
     reply(say('Finished.')),
   ])
-  assert.deepEqual(await runTurn(t.options), { status: 'done', code: undefined, replied: true })
+  assert.deepEqual(await runTurn(t.options), { status: 'done', code: undefined, replied: true, steps: 2 })
   assert.equal(t.workspace.files['src/a.ts'], '2')
   assertAnswered(t.conversation.steps)
 })

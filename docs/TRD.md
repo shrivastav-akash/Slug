@@ -27,7 +27,7 @@ The browser talks to the API. The API is the only part that holds secrets. It ca
 | `write_files`, `edit_file` | `write_files` takes several files at once, to save requests. `edit_file` needs exactly one match; a miss returns the closest text |
 | `delete_file`, `rename_file` | Same path rules as writing |
 | `add_packages(names)` | npm registry names only: no URLs, flags or paths. Runs with `--ignore-scripts` |
-| `get_errors` | Type check plus a full build, because the type check misses CSS mistakes. Browser errors are added in phase 4 |
+| `get_errors` | Type check plus a full build, because the type check misses CSS mistakes. Browser errors are added by the check after each turn |
 
 - Tailwind's `@plugin` and `@config` are refused in written files, because they load JavaScript during a build.
 - **Writable paths are an allow-list:** `src/**`, `public/**` and `index.html`. Config files run as code during a build, so the agent can't write them.
@@ -52,7 +52,7 @@ The browser talks to the API. The API is the only part that holds secrets. It ca
 | New user balance | 0 prompts | Building is by invitation; you grant prompts, such as 20 |
 | Model steps per turn | 25 | Stops loops |
 | Turn duration | 10 minutes | Below Render's 15-minute sleep |
-| Repair rounds per turn | 3, or fewer if an error repeats | Stops paying for no progress |
+| Repair rounds per turn | 3, or fewer if an error repeats. They share the turn's step and time limits | Stops paying for no progress |
 | Output per model response | 16,000 tokens | Fits a large file |
 | Silence from the model | 60 seconds, then retry | Seen in testing: overloaded models accept a request and never answer |
 | Prompt size | 90,000 tokens | Keeps requests small; to be checked against the free per-minute token limit |
@@ -129,7 +129,7 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 |---|---|---|---|
 | F32 | `tsc --noEmit` checks nothing | Use `tsc -b` | 4 |
 | F33 | No browser tab, so no browser errors | Type check and server log work alone | 4 |
-| F34 | Fake or hostile error messages from the preview | Check source window and origin, cap length, mark as untrusted | 4 |
+| F34 | Fake or hostile error messages from the preview | Check source window and origin, cap length and number, mark as untrusted. Drop them when files change | 4 |
 | F35 | Restore leaves newer files or the wrong packages | Replace the whole project, reinstall if `package.json` changed | 5 |
 | F36 | Restore during a turn | Blocked by the same one-turn rule | 5 |
 | F37 | Build fails while publishing | Nothing is uploaded; the old site stays live | 6a |

@@ -18,6 +18,8 @@ export function Workspace({ id }: { id: string }) {
   const [problem, setProblem] = useState<{ code: string; message: string } | null>(null)
   const [stopping, setStopping] = useState(false)
   const [tab, setTab] = useState<Tab>('chat')
+  const [appError, setAppError] = useState(false)
+  const reported = useRef(new Set<string>())
   const following = useRef<AbortController | null>(null)
 
   const report = useCallback((error: unknown) => {
@@ -51,6 +53,8 @@ export function Workspace({ id }: { id: string }) {
         if (controller.signal.aborted) return
         if (event.type === 'state') {
           setLive(event.state)
+          // New files make earlier errors out of date, so let the page report again.
+          if (event.state.phase !== 'checking') { setAppError(false); reported.current.clear() }
           const { preview: url } = event.state
           setPreview(url ? { status: 'live', url } : { status: 'starting' })
         } else if (event.type === 'text') {
@@ -88,13 +92,21 @@ export function Workspace({ id }: { id: string }) {
 
   useEffect(() => { void open(); return () => following.current?.abort() }, [open])
   useEffect(() => { document.title = project ? `${project.name} · Slug` : 'Slug' }, [project])
+  const heardError = useCallback((message: string) => {
+    setAppError(true)
+    if (reported.current.size >= 20 || reported.current.has(message)) return
+    reported.current.add(message)
+    void api('POST', `/projects/${id}/errors`, { message }).catch(() => {})
+  }, [id])
   const paused = useCallback(() => setPreview({ status: 'paused' }), [])
 
   async function send(message: string) {
     setProblem(null)
+    setAppError(false)
+    reported.current.clear()
     try {
       const { turn_id } = await api<{ turn_id: string }>('POST', `/projects/${id}/turns`, { message })
-      setLive({ turnId: turn_id, phase: 'starting', message, entries: [], preview: null, waiting: false })
+      setLive({ turnId: turn_id, phase: 'starting', message, entries: [], preview: null, waiting: false, repair: 0 })
       void watch(turn_id)
     } catch (error) {
       report(error)
@@ -124,6 +136,8 @@ export function Workspace({ id }: { id: string }) {
     )
   }
 
+  const current = project.versions.find((version) => version.id === project.current_version_id)
+  const broken = appError || current?.checks_passed === false
   const shown = (name: Tab) => (tab === name ? 'flex' : 'hidden')
   return (
     <div className="flex h-svh flex-col">
@@ -151,13 +165,21 @@ export function Workspace({ id }: { id: string }) {
             ) : promptsLeft === 0 ? (
               <p>You have no prompts left. Ask the person who shared Slug with you for more.</p>
             ) : (
-              <Composer label="Ask for a change" placeholder="Make the heading bigger" button="Send" rows={2} onSend={send} />
+              <>
+                {broken && (
+                  <div className="flex items-center justify-between gap-3 border-l-4 border-correction bg-proof py-2 pr-2 pl-3">
+                    <p>{appError ? 'The preview reported an error.' : 'This version still has errors.'}</p>
+                    <Button onClick={() => void send('Fix the errors in the app').catch(() => {})}>Fix with Slug</Button>
+                  </div>
+                )}
+                <Composer label="Ask for a change" placeholder="Make the heading bigger" button="Send" rows={2} onSend={send} />
+              </>
             )}
             {project.turns.length <= 1 && <FreeTierNotice />}
           </div>
         </section>
         <div className={`${shown('preview')} min-h-0 min-w-0 flex-1 flex-col min-[900px]:flex`}>
-          <Preview projectId={id} state={preview} onPaused={paused} onResume={() => void openPreview()} />
+          <Preview projectId={id} state={preview} onPaused={paused} onResume={() => void openPreview()} onError={heardError} />
         </div>
         <div className={`${shown('versions')} min-h-0 flex-1 flex-col border-ink bg-bench min-[900px]:flex min-[900px]:border-l`}>
           <Galley versions={project.versions} currentId={project.current_version_id} />

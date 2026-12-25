@@ -137,6 +137,12 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
     res.json({ running: await runner.keepPreview(await owned(req, res)) })
   })
 
+  app.post('/projects/:id/errors', async (req, res) => {
+    const project = await owned(req, res)
+    runner.reportError(project.id, text(req.body?.message, 1_000))
+    res.sendStatus(204)
+  })
+
   app.post('/turns/:id/stop', async (req, res) => {
     const turn = await store.turnFor(userId(res), id(req))
     if (!turn) throw new HttpError(404, 'not_found')
