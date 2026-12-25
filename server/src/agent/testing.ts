@@ -25,7 +25,7 @@ export function fakeModel(script: (Reply | ((request: ReplyRequest) => Reply | P
 }
 
 export function memoryConversation(steps: Step[] = []): Conversation & { steps: Step[] } {
-  return { steps, load: async () => [...steps], append: async (added) => void steps.push(...added) }
+  return { steps, load: async () => [...steps], append: async (added) => void steps.push(...added), restart: async (added) => void steps.splice(0, steps.length, ...added) }
 }
 
 export function memoryWorkspace(files: Record<string, string> = {}): Workspace & { files: Record<string, string> } {

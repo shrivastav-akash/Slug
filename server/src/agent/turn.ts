@@ -68,10 +68,27 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     await conversation.append(added)
     steps.push(...added)
   }
-  await save([...unansweredCalls(steps), { type: 'user_input', content: [options.message, ...(options.notes ?? []), REMINDER].map((text) => ({ type: 'text' as const, text })) }])
-
+  await save(unansweredCalls(steps))
   // About four characters per token. Replaced by the real number after the first reply.
-  let promptTokens = JSON.stringify(steps).length / 4
+  const estimate = () => JSON.stringify(steps).length / 4
+  if (estimate() > limits.summarizeTokens) {
+    try {
+      const summary = await summarize(options, steps, signal)
+      used++
+      await conversation.restart(summary)
+      steps.splice(0, steps.length, ...summary)
+    } catch (error) {
+      if (signal.aborted) return aborted()
+      if (error instanceof ModelError) return end('failed', `model_${error.kind}`)
+      throw error
+    }
+  }
+  // Listing files was the model's first request in most chats, so it gets the list for free.
+  const files = (await workspace.list()).filter((path) => path === 'index.html' || /^(src|public)\//.test(path))
+  const listing = `[Slug] Project files: ${files.join(', ').slice(0, 4_000)}`
+  await save([{ type: 'user_input', content: [options.message, ...(options.notes ?? []), listing, REMINDER].map((text) => ({ type: 'text' as const, text })) }])
+
+  let promptTokens = estimate()
   let cutOffs = 0
 
   for (let step = 0; step < limits.stepsPerTurn; step++) {
@@ -113,6 +130,25 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   }
   return end('done', 'step_limit')
 }
+
+const userText = (step: Step) => (step.type === 'user_input' && step.content?.[0]?.type === 'text' ? step.content[0].text : '')
+
+/** Replaces a long history with what is needed to carry on. The files themselves can always be read again. */
+async function summarize(options: TurnOptions, steps: Step[], signal: AbortSignal): Promise<Step[]> {
+  const question: Step = {
+    type: 'user_input',
+    content: [{ type: 'text', text: '[Slug] This conversation is about to be replaced by a summary. Without calling any tools, write that summary for yourself in under 400 words: what the app does, how its files are organised, decisions and preferences the person expressed, and anything unfinished.' }],
+  }
+  const reply = await replyWithRetries({ ...options, emit: (event) => event.type !== 'text' && options.emit(event) }, [...steps, question], signal)
+  options.emit({ type: 'usage', usage: reply.usage })
+  const written = reply.steps.flatMap((step) => (step.type === 'model_output' ? (step.content ?? []) : [])).map((part) => (part.type === 'text' ? part.text : '')).join('')
+  // The person's own words are copied, not summarised, so a poor summary can't lose a request.
+  const earlier = steps.map(userText).find((text) => text.startsWith(REQUESTS))?.slice(REQUESTS.length).split(NOTES)[0] ?? ''
+  const requests = steps.map(userText).filter((text) => text && !text.startsWith('[Slug]')).map((text) => `- ${text.slice(0, 300)}`)
+  return [{ type: 'user_input', content: [{ type: 'text', text: `${REQUESTS}${[earlier.trim(), ...requests].filter(Boolean).join('\n').slice(-8_000)}\n${NOTES}${written || '(none)'}` }] }]
+}
+const REQUESTS = '[Slug] The conversation so far was long, so this replaces it. Everything the person asked for, oldest first:\n'
+const NOTES = '\nYour notes about the project. Read files before changing them:\n'
 
 async function replyWithRetries(options: TurnOptions, steps: Step[], signal: AbortSignal): Promise<Reply> {
   const delays = options.retryDelays ?? [2_000, 6_000, 15_000, 30_000]

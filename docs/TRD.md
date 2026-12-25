@@ -41,7 +41,8 @@ The browser talks to the API. The API is the only part that holds secrets. It ca
 - If a turn stops after a `function_call`, append an error `function_result` for it. Never leave one unanswered.
 - One response can hold several tool requests. Run them in order and answer all of them.
 - Notes such as "the user restored version 2" are appended to the next user message.
-- The file tree and file contents come from tools, not the system prompt, so the cached prefix stays stable.
+- Each user message carries the current file list. File contents come from tools. Neither goes in the system prompt, so the cached prefix stays stable.
+- A summary starts a new history. Older rows are kept, and marked by `messages.starts_context` on the row that replaces them.
 - When a release changes the system prompt or tools, older chats must still work. Phase 1a tests this with Gemini.
 
 ## Limits
@@ -139,7 +140,7 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 | F41 | Published-app limit reached | Refuse with a clear message | 6a |
 | F45 | Users don't know Google may use free-tier prompts | Notice beside the first prompt box | 3c |
 | F42 | Credits run out or the backend is down during a visit | Static portfolio page, recorded builds and example apps still work. Example apps are generated code on Slug's own address, so a header puts each in a sandbox with no access to a visitor's sign-in | 6b |
-| F43 | Long chat passes the prompt limit | Until phase 7, stop with a message; then summarize and continue in a fresh history | 7 |
+| F43 | Long chat passes the prompt limit | Above 70,000 tokens, the next message starts from a summary that keeps every request word for word. A single turn that grows past the limit stops with a message | 7 |
 
 ## Data
 Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `.tar.gz` files in a private Storage bucket. They hold source files only.

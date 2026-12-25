@@ -592,3 +592,13 @@ test('deleting a project removes its app, sandbox and files, keeps the daily cou
   const { data } = await admin.from('turns').select('prompts_used').eq('id', turns[0].id).single()
   assert.equal(data!.prompts_used, 1)
 })
+
+test('F43: after a summary the model gets a short history, while the user still sees the whole chat', async () => {
+  const me = await user()
+  const sizes: number[] = []
+  const t = await api((request, n) => { sizes.push(request.steps.length); return [write('v1'), reply(say('First answer.')), reply(say('A summary.')), reply(say('Second answer.'))][n]! }, { limits: { summarizeTokens: 100 } })
+  const id = await built(t, me.token)
+  const project = await chat(t, me.token, id, 'second message')
+  assert.deepEqual(sizes, [1, 3, 5, 2])
+  assert.deepEqual(project.turns.map((turn: any) => [turn.message, turn.entries.at(-1).text]), [['x', 'First answer.'], ['second message', 'Second answer.']])
+})

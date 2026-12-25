@@ -12,7 +12,7 @@ export type TurnStatus = 'running' | 'done' | 'stopped' | 'failed' | 'interrupte
 export type Turn = { id: string; project_id: string; kind: TurnKind; status: TurnStatus; error_code: Code | null; created_at: string }
 export type Version = { id: string; project_id: string; number: number; turn_id: string | null; restored_from: number | null; label: string; snapshot_path: string; size_bytes: number; checks_passed: boolean; created_at: string }
 export type Publication = { project_id: string; worker_name: string; version_id: string; url: string }
-export type StoredMessage = { id: number; turn_id: string; content: Step[] }
+export type StoredMessage = { id: number; turn_id: string; content: Step[]; starts_context: boolean }
 
 const PAGE = 1_000 // Supabase returns at most this many rows and doesn't say when there are more
 const TURN = 'id, project_id, kind, status, error_code, created_at'
@@ -34,7 +34,7 @@ export function createStore(url: string, secretKey: string) {
   async function messages(projectId: string): Promise<StoredMessage[]> {
     const all: StoredMessage[] = []
     for (let last = 0; ; ) {
-      const page: StoredMessage[] = await ok(db.from('messages').select('id, turn_id, content').eq('project_id', projectId).gt('id', last).order('id').limit(PAGE))
+      const page: StoredMessage[] = await ok(db.from('messages').select('id, turn_id, content, starts_context').eq('project_id', projectId).gt('id', last).order('id').limit(PAGE))
       all.push(...page)
       if (page.length < PAGE) return all
       last = page.at(-1)!.id
@@ -88,12 +88,16 @@ export function createStore(url: string, secretKey: string) {
 
     messages,
     conversation: (projectId: string, turnId: string): Conversation => ({
-      load: async () => (await messages(projectId)).flatMap((message) => message.content),
+      async load() {
+        const all = await messages(projectId)
+        return all.slice(Math.max(0, all.findLastIndex((message) => message.starts_context))).flatMap((message) => message.content)
+      },
       async append(steps) {
         if (steps.length === 0) return
         const role = steps.some((step) => step.type === 'user_input' || step.type === 'function_result') ? 'user' : 'assistant'
         await ok(db.from('messages').insert({ project_id: projectId, turn_id: turnId, role, content: steps }).select('id'))
       },
+      restart: async (steps) => void (await ok(db.from('messages').insert({ project_id: projectId, turn_id: turnId, role: 'user', content: steps, starts_context: true }).select('id'))),
     }),
     addUsage: (userId: string, turnId: string, model: string, usage: Usage) =>
       ok(db.from('usage_events').insert({ user_id: userId, turn_id: turnId, model, input_tokens: usage.input, cached_tokens: usage.cached, thought_tokens: usage.thought, output_tokens: usage.output }).select('id')),

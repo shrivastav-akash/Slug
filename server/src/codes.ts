@@ -16,7 +16,7 @@ export const codes = {
   step_limit: 'This turn reached its step limit. Your files so far are kept, so you can ask Slug to continue.',
   time_limit: 'This turn reached its time limit. Your files so far are kept, so you can ask Slug to continue.',
   cut_off: 'Slug kept writing more than fits in one step. Try asking for a smaller change.',
-  too_long: 'This chat has grown too long for Slug to continue. Start a new project to keep building.',
+  too_long: 'This turn grew too long to finish. Your files so far are kept. Send another message, and Slug will carry on from a summary of the chat.',
   model_quota: "Slug has used all of today's free model requests. They reset at midnight Pacific time. Your prompt wasn't counted.",
   model_busy: "The model is overloaded and didn't recover after several tries. Your files are kept and your prompt wasn't counted.",
   model_blocked: "The model's content rules blocked this request. Try describing it differently.",

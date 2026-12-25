@@ -11,6 +11,7 @@ export const limits = {
   silenceMs: 60_000,
   outputTokens: 16_000,
   promptTokens: 90_000,
+  summarizeTokens: 70_000, // a turn that starts above this continues from a summary
   messageChars: 8_000,
   /** A sandbox pauses after this long with no turn and no visible preview. */
   sandboxIdleMs: 10 * 60_000,

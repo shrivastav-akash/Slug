@@ -10,7 +10,7 @@ const textOf = (step: Extract<Step, { type: 'model_output' | 'user_input' }>) =>
 
 /** Notes that Slug added for the model are left out: only the first part of a turn's first message is the user's. */
 export function describeTurn(messages: StoredMessage[]): { message: string; entries: Entry[] } {
-  const steps = messages.flatMap((message) => message.content)
+  const steps = messages.filter((message) => !message.starts_context).flatMap((message) => message.content)
   const first = steps.find((step) => step.type === 'user_input')?.content?.[0]
   const entries = steps.flatMap((step): Entry[] => {
     if (step.type === 'model_output') return textOf(step).trim() ? [{ type: 'text', text: textOf(step) }] : []

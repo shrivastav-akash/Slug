@@ -53,6 +53,7 @@ Every table has `created_at timestamptz not null default now()`.
 | turn_id | uuid | no | | references `turns` |
 | role | text | no | | `user` or `assistant` |
 | content | jsonb | no | | the exact API steps, including `thought` steps |
+| starts_context | boolean | no | false | a summary: the model is sent this row and later ones only |
 
 - Index: `(project_id, id)`
 - **Never updated.** Rows are only added, or deleted with the project.

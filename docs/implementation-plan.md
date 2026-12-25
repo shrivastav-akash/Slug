@@ -167,11 +167,11 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 ## Phase 7: Long chats
 
 - Goal: long projects stay cheap and correct.
-- Changes: around 70,000 tokens, summarize the chat and continue in a fresh history. The full chat stays visible to the user. Check first whether Gemini offers this built in.
+- Changes: above 70,000 tokens, the next message starts from a summary. The person's own requests are copied word for word; only the rest is summarized. The full chat stays stored and visible. The Gemini SDK has nothing built in for this.
 - Test checklist:
-  - [ ] F43: a 50-turn project still edits the right files, with every request under the prompt limit
-  - [ ] Tokens per turn are compared before and after
-- Status: not started
+  - [x] F43: a long project still edits the right files, with every request under the prompt limit. Checked over 6 real messages with a summary forced before each, not over 50 turns
+  - [x] Tokens per turn are compared before and after: the largest request fell from 13,490 to about 7,000
+- Status: done 2026-12-26
 
 ## Phase 8: Rules from failures
 

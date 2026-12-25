@@ -115,3 +115,20 @@ test('F43: a chat past the prompt limit stops before calling the model', async (
   assert.equal((await runTurn(t.options)).code, 'too_long')
   assert.equal(t.requests.length, 0)
 })
+
+test('F43: a long chat continues from a summary that keeps every request, even the second time', async () => {
+  const long = (n: number): Step[] => [{ type: 'user_input', content: [{ type: 'text', text: `request ${n}` }, { type: 'text', text: '[Slug] note' }] }, call('read_file', { path: 'a'.repeat(4_000) })]
+  const conversation = memoryConversation([...long(1), ...long(2)])
+  const t = setup([reply(say('It is a shop.')), reply(call('list_files')), reply(say('done'))], { conversation, limits: { ...limits, summarizeTokens: 1_000 }, message: 'request 3' })
+  const result = await runTurn(t.options)
+  assert.deepEqual([result.status, result.steps], ['done', 3])
+  assert.deepEqual(t.requests[1]!.map((s) => s.type), ['user_input', 'user_input'])
+  assert.match(JSON.stringify(t.requests[1]), /- request 1\\n- request 2\\n.*It is a shop\..*request 3/s)
+  assert.ok(!t.events.some((e) => e.type === 'text')) // the summary isn't shown in the chat
+
+  await conversation.append(long(4))
+  const again = setup([reply(), reply(say('done'))], { conversation, limits: { ...limits, summarizeTokens: 1_000 }, message: 'request 5' })
+  await runTurn(again.options)
+  assert.match(JSON.stringify(again.requests[1]), /- request 1\\n- request 2\\n- request 3\\n- request 4\\n/)
+  assertAnswered(again.requests[1]!)
+})

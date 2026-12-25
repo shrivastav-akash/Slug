@@ -6,6 +6,8 @@ import { toolResult } from './tools.ts'
 export type Conversation = {
   load: () => Promise<Step[]>
   append: (steps: Step[]) => Promise<void>
+  /** Makes these steps the start of what load() returns from now on. Older steps are kept, but not sent again. */
+  restart: (steps: Step[]) => Promise<void>
 }
 
 /** One JSON line per append. A line cut short by a crash is ignored, as if it was never written. */
@@ -19,7 +21,9 @@ export function fileConversation(path: string): Conversation {
       const steps: Step[] = []
       for (const line of content.split('\n').filter(Boolean)) {
         try {
-          steps.push(...(JSON.parse(line) as Step[]))
+          const entry = JSON.parse(line) as Step[] | { restart: Step[] }
+          if ('restart' in entry) steps.splice(0, steps.length, ...entry.restart)
+          else steps.push(...entry)
         } catch {
           continue
         }
@@ -28,6 +32,7 @@ export function fileConversation(path: string): Conversation {
     },
     // The leading newline separates this entry from a line that a crash cut short.
     append: (steps) => appendFile(path, `\n${JSON.stringify(steps)}\n`),
+    restart: (steps) => appendFile(path, `\n${JSON.stringify({ restart: steps })}\n`),
   }
 }
 
