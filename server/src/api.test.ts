@@ -419,3 +419,69 @@ test('F34: a browser error reaches the model marked as untrusted, once, and is d
   await t.settled(me.token, id)
   assert.doesNotMatch(seen[4]!, /TypeError/)
 })
+
+const chat = async (t: Awaited<ReturnType<typeof api>>, token: string, id: string, message = 'more') => { assert.equal((await t.json(token, 'POST', `/projects/${id}/turns`, { message })).status, 201); return t.settled(token, id) }
+
+test('F35/F36: restoring adds a new version with exactly the old files, and the model is told', async () => {
+  const [me, other] = [await user(20), await user()]
+  let seen = ''
+  const t = await api((request, n) => {
+    seen = lastMessage(request)
+    if (n % 2 === 1) return reply(say('ok'))
+    return n === 0 ? write('v1') : reply(call('write_files', { files: [{ path: 'src/App.tsx', content: `v${n}` }, { path: `src/extra${n}.ts`, content: '' }] }))
+  })
+  const { project_id: id } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await t.settled(me.token, id)
+  let project = await chat(t, me.token, id)
+  project = await chat(t, me.token, id)
+  const first = project.versions[0]
+  assert.equal((await t.json(other.token, 'POST', `/projects/${id}/restore`, { version_id: first.id })).status, 404)
+  assert.equal((await t.json(me.token, 'POST', `/projects/${id}/restore`, { version_id: randomUUID() })).status, 404)
+  const left = await me.left()
+  const both = await Promise.all([1, 2].map(() => t.json(me.token, 'POST', `/projects/${id}/restore`, { version_id: first.id })))
+  assert.deepEqual(both.map((r) => r.status).sort(), [201, 409])
+  project = await t.settled(me.token, id)
+  assert.deepEqual(project.versions.map((v: any) => [v.number, v.restored_from]), [[1, null], [2, null], [3, null], [4, 1]])
+  assert.equal(project.current_version_id, project.versions[3].id)
+  assert.deepEqual([...t.memory.all.values()], [{ 'src/App.tsx': 'v1' }])
+  assert.equal(await me.left(), left)
+  await chat(t, me.token, id)
+  const notes = await (async () => { const { data } = await admin.from('messages').select('content').eq('project_id', id); return JSON.stringify(data) })()
+  assert.match(notes, /restored an earlier version/)
+  assert.ok(seen)
+})
+
+test('a failed restore leaves the current version in place', async () => {
+  const me = await user()
+  const memory = memoryBoxes()
+  let broken = false
+  const wrap = (box: Box | null) => box && ({ ...box, unpack: async (bytes: Uint8Array) => { if (broken) { broken = false; await box.workspace.remove('src/App.tsx'); throw new Error('disk full') } return box.unpack(bytes) } })
+  const t = await api((_, n) => (n % 2 === 0 ? write(`v${n}`) : reply(say('ok'))), { boxes: { create: async () => wrap(await memory.boxes.create())!, connect: async (id) => wrap(await memory.boxes.connect(id, false)), kill: memory.boxes.kill } })
+  const { project_id: id } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await t.settled(me.token, id)
+  let project = await chat(t, me.token, id)
+  broken = true
+  await t.json(me.token, 'POST', `/projects/${id}/restore`, { version_id: project.versions[0].id })
+  project = await t.settled(me.token, id)
+  assert.equal(project.turns.at(-1).error.code, 'restore_failed')
+  assert.deepEqual([project.versions.length, project.current_version_id], [2, project.versions[1].id])
+  await t.json(me.token, 'POST', `/projects/${id}/preview`)
+  assert.deepEqual([...memory.all.values()], [{ 'src/App.tsx': 'v2' }])
+})
+
+test('pruning keeps the newest versions, the published one, and shared snapshots', async () => {
+  const me = await user(20)
+  const t = await api((_, n) => (n % 2 === 0 ? write(`v${n}`) : reply(say('ok'))), { limits: { versionsKept: 3 } })
+  const { project_id: id } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await t.settled(me.token, id)
+  let project = await chat(t, me.token, id)
+  await admin.from('publications').insert({ project_id: id, worker_name: `slug-${randomUUID()}`, version_id: project.versions[0].id, url: 'x' })
+  await t.json(me.token, 'POST', `/projects/${id}/restore`, { version_id: project.versions[1].id }) // version 3 shares version 2's snapshot
+  await t.settled(me.token, id)
+  for (let i = 0; i < 2; i++) project = await chat(t, me.token, id)
+  assert.deepEqual(project.versions.map((v: any) => v.number), [1, 3, 4, 5]) // 2 was pruned, 1 is published
+  const { data: rows } = await admin.from('versions').select('snapshot_path').eq('project_id', id)
+  const { data: stored } = await admin.storage.from('snapshots').list(id)
+  assert.deepEqual(stored!.map((f) => `${id}/${f.name}`).sort(), [...new Set(rows!.map((r) => r.snapshot_path))].sort())
+  await admin.from('publications').delete().eq('project_id', id)
+})

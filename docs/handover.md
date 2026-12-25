@@ -4,8 +4,8 @@
 
 _Rewrite this section each time. Last updated: 2026-12-26 · claude-opus-5-6_
 
-- **Working on:** phase 5, versions. Phase 3d's files are ready, but nothing is deployed: follow [DEPLOY.md](../DEPLOY.md) once the accounts exist.
-- **Done:** 1a to 3c, and 4. Slug builds real apps in the browser on this machine.
+- **Working on:** phase 6a, publishing. Phase 3d's files are ready, but nothing is deployed: follow [DEPLOY.md](../DEPLOY.md) once the accounts exist.
+- **Done:** 1a to 3c, 4 and 5. Slug builds real apps in the browser on this machine.
 - **Run it locally:** start Docker, run `npx supabase start`, then `npm run dev` in both `server/` and `web/`, and open http://localhost:5173. `.env.local` holds the local database settings and overrides `.env`.
 - **Tests:** in `server/`, `npm test` (no services), `npm run test:api` (local database), and the `*.check.ts` files (real E2B and Gemini, run by hand).
 - After changing `template/`, run `node --env-file=../.env src/build-template.ts` in `server/`.

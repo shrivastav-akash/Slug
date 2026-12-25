@@ -35,6 +35,7 @@ export function phaseLabel({ phase, entries, waiting, repair }: LiveState): stri
   if (phase === 'starting') return 'Opening the workspace'
   if (phase === 'checking') return 'Checking the app'
   if (phase === 'repairing') return `Fixing a problem (${repair} of 3)`
+  if (phase === 'restoring') return 'Putting the files back'
   if (phase === 'saving') return 'Saving this version'
   const last = entries.at(-1)
   return last?.type === 'tool' ? ({ write_files: 'Writing files', edit_file: 'Editing', add_packages: 'Adding packages', get_errors: 'Checking for errors' }[last.name] ?? 'Reading the project') : 'Thinking'
@@ -48,8 +49,15 @@ export function Chat({ turns, live, versions }: { turns: Turn[]; live: LiveState
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Chat" onScroll={({ currentTarget: box }) => { pinned.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80 }}>
-      {turns.filter((turn) => turn.kind === 'chat' && turn.id !== live?.turnId && turn.status !== 'running').map((turn) => {
+      {turns.filter((turn) => turn.kind !== 'publish' && turn.id !== live?.turnId && turn.status !== 'running').map((turn) => {
         const version = versions.find((item) => item.turn_id === turn.id)
+        if (turn.kind === 'restore') {
+          return (
+            <p key={turn.id} className="border-b border-rule px-4 py-4 text-sm text-lead">
+              {turn.error ? turn.error.message : version ? `You restored version ${version.restored_from}. It is now version ${version.number}.` : 'You restored an earlier version.'}
+            </p>
+          )
+        }
         return (
           <TurnBlock key={turn.id} message={turn.message}>
             <Entries entries={turn.entries} />

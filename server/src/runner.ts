@@ -7,9 +7,9 @@ import type { Code } from './codes.ts'
 import type { Entry } from './describe.ts'
 import type { Limits } from './limits.ts'
 import { SlotsBusyError } from './sandbox.ts'
-import type { Project, Store, Turn, TurnStatus } from './store.ts'
+import type { Project, Store, Turn, TurnStatus, Version } from './store.ts'
 
-export type Phase = 'starting' | 'working' | 'checking' | 'repairing' | 'saving'
+export type Phase = 'starting' | 'working' | 'checking' | 'repairing' | 'saving' | 'restoring'
 export type LiveState = { turnId: string; phase: Phase; message: string; entries: Entry[]; preview: string | null; /** The model is busy and will be asked again. */ waiting: boolean; /** Which repair round is running, from 1. */ repair: number }
 export type LiveEvent =
   /** Everything about the turn so far. Replaces what the page has, so nothing can be missed or repeated. */
@@ -65,6 +65,25 @@ export function createRunner({ store, boxes, model, limits, retryDelays }: { sto
     if (current?.snapshot_path === path) return
     await retry(() => store.saveSnapshot(path, bytes))
     await retry(() => store.addVersion({ project: projectId, path, size: bytes.length, ...version }))
+    await prune(projectId)
+  }
+
+  /** Deletes the oldest versions past the limit. Failing here only wastes space, and the next save tries again. */
+  async function prune(projectId: string) {
+    try {
+      const versions = await store.versions(projectId)
+      const keep = new Set([(await store.project(projectId))?.current_version_id, (await store.publication(projectId))?.version_id])
+      const old = versions.slice(0, Math.max(0, versions.length - limits.versionsKept)).filter(({ id }) => !keep.has(id))
+      for (const version of old) {
+        // Versions with the same files share one snapshot, so delete it only with the last of them.
+        const shared = versions.some((other) => other.id !== version.id && other.snapshot_path === version.snapshot_path)
+        if (!shared) await store.deleteSnapshots([version.snapshot_path])
+        await store.deleteVersion(version.id)
+        versions.splice(versions.indexOf(version), 1)
+      }
+    } catch (error) {
+      console.error(`Old versions of ${projectId} were not removed`, error)
+    }
   }
 
   /**
@@ -238,6 +257,33 @@ export function createRunner({ store, boxes, model, limits, retryDelays }: { sto
     }
   }
 
+  /** Puts an old version's files back and records them as the newest version. Nothing in the history is removed. */
+  async function runRestore(project: Project, turn: Live, version: Version) {
+    let outcome: Outcome = { status: 'failed', code: 'restore_failed', refund: true }
+    try {
+      const bytes = await retry(() => store.loadSnapshot(version.snapshot_path))
+      const { box } = await openBox(project.id, true)
+      update(turn, { phase: 'restoring', preview: box.url })
+      try {
+        await box.unpack(bytes)
+      } catch (error) {
+        // The files may be half replaced. Drop the sandbox, and the next one starts from the current version.
+        await store.setSandbox(project.id, null)
+        await boxes.kill(box.id).catch(() => {})
+        throw error
+      }
+      browserErrors.delete(project.id)
+      await retry(() => store.addVersion({ project: project.id, turn: turn.state.turnId, label: version.label, path: version.snapshot_path, size: version.size_bytes, passed: version.checks_passed, restoredFrom: version.number }))
+      await prune(project.id)
+      outcome = { status: 'done', code: null, refund: false }
+    } catch (error) {
+      if (error instanceof SlotsBusyError) outcome.code = 'slots'
+      else console.error(`Restore ${turn.state.turnId} failed`, error)
+    } finally {
+      await finish(turn, outcome)
+    }
+  }
+
   const saveUsage = (userId: string, turnId: string, usage: Usage) =>
     void store.addUsage(userId, turnId, model.name, usage).catch((error) => console.error('Usage was not recorded', error))
 
@@ -245,6 +291,10 @@ export function createRunner({ store, boxes, model, limits, retryDelays }: { sto
     /** Starts a chat turn that start_turn has already allowed. Returns at once; the work goes on. */
     startChat(project: Project, turnId: string, message: string) {
       void runChat(project, begin(turnId, project.id, message))
+    },
+
+    startRestore(project: Project, turnId: string, version: Version) {
+      void runRestore(project, begin(turnId, project.id, `Restore version ${version.number}`), version)
     },
 
     /** Returns false if the turn isn't running here. */

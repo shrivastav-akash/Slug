@@ -135,11 +135,11 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 - Goal: history and restore.
 - Changes: restore, pruning, rename a project.
 - Test checklist:
-  - [ ] F35: restoring version 2 after version 5 creates version 6 with exactly version 2's files, and chat continues correctly
-  - [ ] Restoring across a package change leaves a working preview
-  - [ ] F36: restore during a turn is refused
-  - [ ] Pruning never removes the current or published version
-- Status: not started
+  - [x] F35: restoring version 2 after version 5 creates version 6 with exactly version 2's files, and chat continues correctly
+  - [x] Restoring across a package change leaves a working preview
+  - [x] F36: restore during a turn is refused
+  - [x] Pruning never removes the current or published version
+- Status: done 2026-12-26. Also checked in a browser with a real app: a package was added in version 2, version 1 was restored as version 3, and the preview worked
 
 ## Phase 6a: Publish
 

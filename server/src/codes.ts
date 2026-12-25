@@ -22,6 +22,7 @@ export const codes = {
   model_blocked: "The model's content rules blocked this request. Try describing it differently.",
   model_invalid: "Slug couldn't talk to the model because of a setup problem. Your prompt wasn't counted.",
   save_failed: "Slug couldn't save this turn. Your files are still in the preview, and Slug will try again next time. Your prompt wasn't counted.",
+  restore_failed: "That version couldn't be restored, so nothing has changed. Try again in a minute.",
   interrupted: 'Slug restarted during this turn. Your prompt wasn\'t counted.',
   internal: "Something went wrong in Slug. Your prompt wasn't counted.",
 } as const

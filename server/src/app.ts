@@ -130,6 +130,15 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
     res.status(201).json({ turn_id: turnId })
   })
 
+  app.post('/projects/:id/restore', async (req, res) => {
+    const project = await owned(req, res)
+    const version = (await store.versions(project.id)).find((item) => item.id === req.body?.version_id)
+    if (!version) throw new HttpError(404, 'not_found')
+    const turnId = await start(res, project.id, 'restore')
+    runner.startRestore(project, turnId, version)
+    res.status(201).json({ turn_id: turnId })
+  })
+
   app.post('/projects/:id/preview', async (req, res) => {
     res.json({ url: await runner.openPreview((await owned(req, res)).id) })
   })

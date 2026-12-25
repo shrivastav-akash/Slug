@@ -11,6 +11,7 @@ export type TurnKind = 'chat' | 'restore' | 'publish'
 export type TurnStatus = 'running' | 'done' | 'stopped' | 'failed' | 'interrupted'
 export type Turn = { id: string; project_id: string; kind: TurnKind; status: TurnStatus; error_code: Code | null; created_at: string }
 export type Version = { id: string; project_id: string; number: number; turn_id: string | null; restored_from: number | null; label: string; snapshot_path: string; size_bytes: number; checks_passed: boolean; created_at: string }
+export type Publication = { project_id: string; worker_name: string; version_id: string; url: string }
 export type StoredMessage = { id: number; turn_id: string; content: Step[] }
 
 const PAGE = 1_000 // Supabase returns at most this many rows and doesn't say when there are more
@@ -101,6 +102,14 @@ export function createStore(url: string, secretKey: string) {
     addVersion: (v: { project: string; turn: string | null; label: string; path: string; size: number; passed: boolean; restoredFrom?: number }): Promise<Version> =>
       ok(db.rpc('add_version', { p_project: v.project, p_turn: v.turn, p_label: v.label, p_path: v.path, p_size: v.size, p_passed: v.passed, p_restored_from: v.restoredFrom ?? null })),
 
+    deleteVersion: (id: string) => ok(db.from('versions').delete().eq('id', id).select('id')),
+    async publication(projectId: string): Promise<Publication | null> {
+      return (await ok(db.from('publications').select('project_id, worker_name, version_id, url').eq('project_id', projectId)))[0] ?? null
+    },
+
+    async deleteSnapshots(paths: string[]) {
+      if (paths.length > 0) await ok(files().remove(paths))
+    },
     async saveSnapshot(path: string, bytes: Uint8Array) {
       await ok(files().upload(path, bytes as Uint8Array<ArrayBuffer>, { upsert: true, contentType: 'application/gzip' }))
     },

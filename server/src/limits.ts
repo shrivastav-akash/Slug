@@ -17,6 +17,7 @@ export const limits = {
   /** E2B stops a sandbox after 1 hour without a pause, so an older one is paused and resumed before a turn. */
   sandboxCycleMs: 45 * 60_000,
   runningSandboxes: 8,
+  versionsKept: 20, // plus the published one
   snapshotBytes: 10 * 1024 * 1024,
 }
 export type Limits = typeof limits

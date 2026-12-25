@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, ApiError, follow, type LiveState, type Me, type Project } from '../lib/api'
+import { api, ApiError, follow, type LiveState, type Me, type Project, type Version } from '../lib/api'
 import { Chat, phaseLabel } from '../parts/Chat'
 import { Composer, FreeTierNotice } from '../parts/Composer'
 import { Galley } from '../parts/Galley'
@@ -82,7 +82,7 @@ export function Workspace({ id }: { id: string }) {
     setProblem(null)
     try {
       const next = await load()
-      const running = next.turns.find((turn) => turn.status === 'running' && turn.kind === 'chat')
+      const running = next.turns.find((turn) => turn.status === 'running')
       if (running) void watch(running.id)
       else if (next.versions.length > 0) void openPreview()
     } catch (error) {
@@ -114,6 +114,26 @@ export function Workspace({ id }: { id: string }) {
       throw error
     }
   }
+  async function restore(version: Version) {
+    setProblem(null)
+    try {
+      const { turn_id } = await api<{ turn_id: string }>('POST', `/projects/${id}/restore`, { version_id: version.id })
+      setLive({ turnId: turn_id, phase: 'restoring', message: `Restore version ${version.number}`, entries: [], preview: null, waiting: false, repair: 0 })
+      setTab('chat')
+      void watch(turn_id)
+    } catch (error) {
+      report(error)
+    }
+  }
+  async function rename(name: string) {
+    if (!name.trim() || name === project?.name) return
+    try {
+      await api('PATCH', `/projects/${id}`, { name })
+      setProject((state) => state && { ...state, name: name.trim() })
+    } catch (error) {
+      report(error)
+    }
+  }
   async function stop() {
     if (!live) return
     setStopping(true)
@@ -143,7 +163,12 @@ export function Workspace({ id }: { id: string }) {
     <div className="flex h-svh flex-col">
       <header className="flex min-h-13 items-center gap-3 border-b border-ink bg-bench px-3">
         <Wordmark to="/projects" />
-        <h1 className="min-w-0 flex-1 truncate font-semibold">{project.name}</h1>
+        <h1 className="sr-only">{project.name}</h1>
+        <input
+          key={project.name} defaultValue={project.name} aria-label="Project name" maxLength={80}
+          onBlur={(event) => void rename(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+          className="min-w-0 flex-1 truncate rounded-type bg-transparent px-1 py-1 font-semibold hover:bg-proof focus:bg-proof"
+        />
         {promptsLeft !== null && <span className="shrink-0 text-sm text-lead">{promptsLeft === 1 ? '1 prompt left' : `${promptsLeft} prompts left`}</span>}
       </header>
       <nav aria-label="Workspace sections" className="grid grid-cols-3 border-b border-ink min-[900px]:hidden">
@@ -160,7 +185,7 @@ export function Workspace({ id }: { id: string }) {
             {live ? (
               <div className="flex items-center justify-between gap-3">
                 <p className="text-lead">You can close this tab. Slug keeps working.</p>
-                <Button onClick={() => void stop()} disabled={stopping}>{stopping ? 'Stopping' : 'Stop'}</Button>
+                {live.phase !== 'restoring' && <Button onClick={() => void stop()} disabled={stopping}>{stopping ? 'Stopping' : 'Stop'}</Button>}
               </div>
             ) : promptsLeft === 0 ? (
               <p>You have no prompts left. Ask the person who shared Slug with you for more.</p>
@@ -182,7 +207,7 @@ export function Workspace({ id }: { id: string }) {
           <Preview projectId={id} state={preview} onPaused={paused} onResume={() => void openPreview()} onError={heardError} />
         </div>
         <div className={`${shown('versions')} min-h-0 flex-1 flex-col border-ink bg-bench min-[900px]:flex min-[900px]:border-l`}>
-          <Galley versions={project.versions} currentId={project.current_version_id} />
+          <Galley versions={project.versions} currentId={project.current_version_id} busy={live !== null} onRestore={restore} />
         </div>
       </main>
     </div>
