@@ -1,0 +1,38 @@
+# Flow
+
+_Last updated: 2026-12-25 · claude-opus-5-6 · **planned; file and function names are added as each part is built**_
+
+## A user sends a message
+1. Web posts the message to the API with the login token.
+2. API checks the login, ownership and message length.
+3. `start_turn` reserves cost and creates the running turn. If it refuses, nothing else happens.
+4. API replies with the turn ID straight away. The turn continues in the background.
+5. Web opens the stream for that turn.
+6. The runner resumes or rebuilds the sandbox, then loops:
+   1. Call Claude with the stored messages.
+   2. Save the complete reply and its usage.
+   3. Run the requested tools and save the results.
+   4. Stop when no tool is requested or a cap is reached.
+7. Checks run. Errors go back into the loop as a repair round.
+8. Save the snapshot, then the version, then call `finish_turn`.
+
+Failure handling: every exit, including Stop and errors, goes through step 8. If the snapshot can't be saved, the turn fails with a message and the sandbox is kept.
+
+## The page reconnects
+1. Web loads saved messages and the turn's status.
+2. If the turn is running, it reopens the stream.
+3. The stream first sends the current unfinished text from memory, then new events.
+
+## The API starts up
+1. Find turns still marked running.
+2. Mark each one interrupted through `finish_turn`, which settles its cost.
+3. When the project is next opened:
+   - If the sandbox is alive, save its files as a "recovered" version.
+   - If it's gone, rebuild from the last version and tell the agent in the next message.
+
+## A user publishes
+1. Start a `publish` turn, so no edits can happen during it.
+2. Check the name and the app limit.
+3. Build in the sandbox. On failure, stop here.
+4. Copy the output as plain files, checking size, count and paths.
+5. Upload to the project's Worker, then save the publication and finish the turn.
