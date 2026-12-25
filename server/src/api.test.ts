@@ -11,6 +11,7 @@ import { type Model, ModelError, type Reply, type ReplyRequest } from './agent/m
 import { call, memoryWorkspace, reply, say } from './agent/testing.ts'
 import { createApp } from './app.ts'
 import type { Box, Boxes } from './boxes.ts'
+import type { Publisher } from './cloudflare.ts'
 import { limits as realLimits } from './limits.ts'
 import { createRunner, type LiveEvent } from './runner.ts'
 import { SlotsBusyError } from './sandbox.ts'
@@ -45,6 +46,7 @@ function memoryBoxes() {
     const files = all.get(id)!
     return {
       id, url: `https://${id}.test`, workspace: memoryWorkspace(files), extend: async () => {},
+      build: async () => (files['src/App.tsx']?.includes('bad') ? 'build_failed' : new Map([['index.html', new TextEncoder().encode(files['src/App.tsx'])]])),
       async pack() {
         const bytes = new TextEncoder().encode(JSON.stringify(Object.entries(files).sort()))
         return { bytes, hash: createHash('sha256').update(bytes).digest('hex') }
@@ -65,13 +67,24 @@ function memoryBoxes() {
 }
 
 type Script = (request: ReplyRequest, n: number) => Reply | Promise<Reply>
-async function api(script: Script, change: { store?: Partial<Store>; boxes?: Partial<Boxes>; limits?: Partial<typeof limits> } = {}) {
+/** Records what is live instead of calling Cloudflare. */
+function memoryPublisher() {
+  const online = new Map<string, string>()
+  const publisher: Publisher = {
+    async deploy(worker, files) { online.set(worker, new TextDecoder().decode(files.get('index.html'))); return `https://${worker}.test` },
+    remove: async (worker) => void online.delete(worker),
+  }
+  return { publisher, online }
+}
+
+async function api(script: Script, change: { publisher?: Partial<Publisher>; store?: Partial<Store>; boxes?: Partial<Boxes>; limits?: Partial<typeof limits> } = {}) {
   const store = { ...createStore(url, secret), ...change.store }
   const memory = memoryBoxes()
+  const { publisher, online } = memoryPublisher()
   let n = 0
   const model: Model = { name: 'fake', reply: async (request) => script(request, n++) }
   const settings = { ...limits, ...change.limits }
-  const runner = createRunner({ store, boxes: { ...memory.boxes, ...change.boxes }, model, limits: settings, retryDelays: [1] })
+  const runner = createRunner({ store, boxes: { ...memory.boxes, ...change.boxes }, model, publisher: { ...publisher, ...change.publisher }, limits: settings, retryDelays: [1] })
   const server = createApp({ store, runner, limits: settings, webOrigin: 'http://web.test', heartbeatMs: 30 }).listen(0)
   await once(server, 'listening')
   servers.push({ close: () => { server.closeAllConnections(); server.close() } })
@@ -107,7 +120,7 @@ async function api(script: Script, change: { store?: Partial<Store>; boxes?: Par
     }
     throw new Error('The turn never ended')
   }
-  return { store, runner, memory, base, request, json, follow, settled }
+  return { store, runner, memory, online, base, request, json, follow, settled }
 }
 const write = (content: string) => reply(call('write_files', { files: [{ path: 'src/App.tsx', content }] }))
 const twoStep: Script = (_, n) => (n % 2 === 0 ? write(`v${n}`) : reply(say('Done.')))
@@ -484,4 +497,98 @@ test('pruning keeps the newest versions, the published one, and shared snapshots
   const { data: stored } = await admin.storage.from('snapshots').list(id)
   assert.deepEqual(stored!.map((f) => `${id}/${f.name}`).sort(), [...new Set(rows!.map((r) => r.snapshot_path))].sort())
   await admin.from('publications').delete().eq('project_id', id)
+})
+
+const uniqueName = () => `test-${randomUUID().slice(0, 13)}`
+async function built(t: Awaited<ReturnType<typeof api>>, token: string) {
+  const { project_id: id } = (await t.json(token, 'POST', '/projects', { message: 'x' })).body
+  await t.settled(token, id)
+  return id as string
+}
+
+test('F37: publishing works, updates in place, and a failing build leaves the live app alone', async () => {
+  const me = await user(20)
+  const t = await api((_, n) => (n % 2 === 0 ? write(n === 4 ? 'bad' : `v${n}`) : reply(say('ok'))))
+  const id = await built(t, me.token)
+  const name = uniqueName()
+  assert.equal((await t.json(me.token, 'POST', `/projects/${id}/publish`, { name: ` ${name.toUpperCase()} ` })).status, 201)
+  let project = await t.settled(me.token, id)
+  assert.deepEqual(project.publication, { name, url: `https://slug-${name}.test`, version_id: project.versions[0].id })
+  assert.equal(t.online.get(`slug-${name}`), 'v0')
+  await chat(t, me.token, id)
+  await t.json(me.token, 'POST', `/projects/${id}/publish`, { name: 'ignored-because-live' })
+  project = await t.settled(me.token, id)
+  assert.deepEqual([t.online.size, t.online.get(`slug-${name}`), project.publication.version_id], [1, 'v2', project.versions[1].id])
+  await chat(t, me.token, id)
+  await t.json(me.token, 'POST', `/projects/${id}/publish`)
+  project = await t.settled(me.token, id)
+  assert.equal(project.turns.at(-1).error.code, 'build_failed')
+  assert.deepEqual([t.online.get(`slug-${name}`), project.publication.version_id], ['v2', project.versions[1].id])
+  assert.equal(await me.left(), 17) // three chats, free publishes
+  await t.runner.deleteProject((await t.store.project(id))!)
+})
+
+test('F38/F41: names are checked, reserved before uploading, and given back when a first publish fails', async () => {
+  const [me, rival] = [await user(20), await user(20)]
+  let uploadWorks = true
+  const memory = memoryPublisher()
+  const t = await api((_, n) => (n % 2 === 0 ? write(`v${n}`) : reply(say('ok'))), { publisher: { deploy: (worker, files) => (uploadWorks ? memory.publisher.deploy(worker, files) : Promise.reject(new Error('cloudflare down'))) } })
+  const [mine, theirs] = [await built(t, me.token), await built(t, rival.token)]
+  const publish = async (token: string, id: string, name: unknown) => (await t.json(token, 'POST', `/projects/${id}/publish`, { name })).body
+  for (const bad of ['', 'ab', 'a'.repeat(41), '-abc', 'abc-', 'a--b', 'a.b', 'a/b', 'naïve', 5, null, undefined]) assert.equal((await publish(me.token, mine, bad)).error.code, 'name_invalid', String(bad))
+  for (const bad of ['keepalive', 'api', 'google-docs', 'my-paypal', 'Login-page']) assert.equal((await publish(me.token, mine, bad)).error.code, 'name_reserved', bad)
+  const name = uniqueName()
+  assert.ok((await publish(me.token, mine, name)).turn_id)
+  await t.settled(me.token, mine)
+  assert.equal((await publish(rival.token, theirs, name)).error.code, 'name_taken')
+  assert.equal(memory.online.get(`slug-${name}`), 'v0') // never overwritten
+
+  uploadWorks = false
+  const second = uniqueName()
+  await publish(rival.token, theirs, second)
+  const project = await t.settled(rival.token, theirs)
+  assert.deepEqual([project.turns.at(-1).error.code, project.publication], ['publish_failed', null])
+  assert.equal(await t.store.publicationNamed(`slug-${second}`), null)
+
+  const full = await api(twoStep, { limits: { publishedApps: await t.store.publicationCount() } })
+  const id = await built(full, rival.token)
+  assert.equal((await full.json(rival.token, 'POST', `/projects/${id}/publish`, { name: uniqueName() })).body.error.code, 'apps_full')
+  for (const project of [mine]) await t.runner.deleteProject((await t.store.project(project))!)
+})
+
+test('F40: unpublishing takes the app offline, and a blocked user cannot publish', async () => {
+  const me = await user(5)
+  const t = await api(twoStep)
+  const id = await built(t, me.token)
+  const name = uniqueName()
+  await t.json(me.token, 'POST', `/projects/${id}/publish`, { name })
+  await t.settled(me.token, id)
+  assert.equal((await t.json(me.token, 'DELETE', `/projects/${id}/publish`)).status, 204)
+  assert.deepEqual([t.online.size, (await t.settled(me.token, id)).publication], [0, null])
+  await admin.from('profiles').update({ blocked: true }).eq('user_id', me.id)
+  assert.equal((await t.json(me.token, 'POST', `/projects/${id}/publish`, { name })).body.error.code, 'blocked')
+})
+
+test('deleting a project removes its app, sandbox and files, keeps the daily count, and resumes after a failure', async () => {
+  const [me, other] = [await user(5), await user()]
+  let cloudflareUp = false
+  const memory = memoryPublisher()
+  const t = await api(async (_, n) => { if (n >= 2) await sleep(300); return n % 2 === 0 ? write(`v${n}`) : reply(say('ok')) }, { publisher: { deploy: memory.publisher.deploy, remove: (worker) => (cloudflareUp ? memory.publisher.remove(worker) : Promise.reject(new Error('cloudflare down'))) } })
+  const id = await built(t, me.token)
+  await t.json(me.token, 'POST', `/projects/${id}/publish`, { name: uniqueName() })
+  const { turns } = await t.settled(me.token, id)
+  assert.equal((await t.json(other.token, 'DELETE', `/projects/${id}`)).status, 404)
+  await t.json(me.token, 'POST', `/projects/${id}/turns`, { message: 'busy' })
+  assert.equal((await t.json(me.token, 'DELETE', `/projects/${id}`)).status, 409)
+  await t.settled(me.token, id) // still there and usable
+
+  assert.equal((await t.json(me.token, 'DELETE', `/projects/${id}`)).status, 500)
+  assert.deepEqual((await t.json(me.token, 'GET', '/projects')).body, []) // hidden, but not forgotten
+  assert.equal(memory.online.size, 1)
+  cloudflareUp = true
+  await t.runner.recover()
+  assert.deepEqual([memory.online.size, t.memory.all.size, await t.store.project(id)], [0, 0, null])
+  assert.deepEqual((await admin.storage.from('snapshots').list(id)).data, [])
+  const { data } = await admin.from('turns').select('prompts_used').eq('id', turns[0].id).single()
+  assert.equal(data!.prompts_used, 1)
 })

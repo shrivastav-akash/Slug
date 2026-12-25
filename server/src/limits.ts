@@ -17,6 +17,9 @@ export const limits = {
   /** E2B stops a sandbox after 1 hour without a pause, so an older one is paused and resumed before a turn. */
   sandboxCycleMs: 45 * 60_000,
   runningSandboxes: 8,
+  publishedApps: 80, // for all users; Cloudflare's free plan allows 100 Workers
+  buildFiles: 500,
+  buildBytes: 10 * 1024 * 1024,
   versionsKept: 20, // plus the published one
   snapshotBytes: 10 * 1024 * 1024,
 }

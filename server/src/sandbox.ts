@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { CommandExitError, FileNotFoundError, GuestUnresponsiveError, Sandbox, SandboxNotFoundError } from 'e2b'
 import { ToolError } from './agent/paths.ts'
 import type { Workspace } from './agent/workspace.ts'
+import type { AppFiles } from './cloudflare.ts'
 import { limits } from './limits.ts'
 
 export const TEMPLATE = 'slug-app'
@@ -91,10 +92,31 @@ export async function unpackFiles(sandbox: Sandbox, bytes: Uint8Array) {
   if (code !== 0) throw new Error(`Could not restore the project: ${output.slice(-2_000)}`)
 }
 
+/** The finished app's files, or why there are none. The sandbox is untrusted, so the API checks everything it returns. */
+export async function buildFiles(sandbox: Sandbox): Promise<AppFiles | 'build_failed' | 'build_too_large'> {
+  const { code } = await exec(sandbox, `npx --no-install tsc -b && npx --no-install vite build --outDir ${WORK}/dist --emptyOutDir`, { timeoutMs: 120_000 })
+  if (code !== 0) return 'build_failed'
+  // -type f leaves out links.
+  const { output } = await exec(sandbox, `cd ${WORK}/dist && find . -type f -printf '%s\t%P\n'`)
+  const list = output.split('\n').filter(Boolean).map((line) => ({ size: Number(line.split('\t')[0]), path: line.slice(line.indexOf('\t') + 1) }))
+  const tooLarge = list.length > limits.buildFiles || list.reduce((sum, { size }) => sum + size, 0) > limits.buildBytes
+  if (tooLarge) return 'build_too_large'
+  if (!list.some(({ path }) => path === 'index.html') || list.some(({ path }) => /^\/|\.\.|[\0\\]/.test(path))) return 'build_failed'
+  const files: AppFiles = new Map()
+  const queue = [...list]
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let next = queue.pop(); next; next = queue.pop()) files.set(next.path, await sandbox.files.read(`${WORK}/dist/${next.path}`, { format: 'bytes' }))
+    }),
+  )
+  if ([...files.values()].reduce((sum, bytes) => sum + bytes.length, 0) > limits.buildBytes) return 'build_too_large'
+  return files
+}
+
 export const previewUrl = (sandbox: Sandbox) => `https://${sandbox.getHost(PORT)}`
 
 /** Runs a command and returns its result, instead of throwing when the command fails. */
-export async function exec(sandbox: Sandbox, command: string, options: { timeoutMs?: number; signal?: AbortSignal } = {}) {
+export async function exec(sandbox: Sandbox, command: string, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<{ code: number; output: string }> {
   try {
     const { stdout, stderr } = await sandbox.commands.run(command, { cwd: APP, timeoutMs: 60_000, ...options })
     return { code: 0, output: stdout + stderr }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, type Me, type ProjectSummary } from '../lib/api'
 import { supabase } from '../lib/auth'
 import { go, linkTo } from '../lib/router'
@@ -22,6 +22,20 @@ export function Projects() {
     }
   }, [])
   useEffect(() => { document.title = 'Projects · Slug'; void load() }, [load])
+
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [doomed, setDoomed] = useState<ProjectSummary | null>(null)
+  useEffect(() => { if (doomed) dialog.current?.showModal() }, [doomed])
+  async function remove() {
+    const id = doomed?.id
+    dialog.current?.close()
+    try {
+      await api('DELETE', `/projects/${id}`)
+    } catch (error) {
+      return setProblem((error as Error).message)
+    }
+    await load()
+  }
 
   async function build(message: string) {
     setProblem('')
@@ -66,15 +80,24 @@ export function Projects() {
           {projects?.length === 0 && <p className="py-4 text-lead">Nothing yet. Your first app will appear here.</p>}
           <ul>
             {projects?.map((project) => (
-              <li key={project.id} className="border-b border-rule">
-                <a {...linkTo(`/p/${project.id}`)} className="flex items-baseline justify-between gap-4 px-2 py-3 transition-colors duration-150 hover:bg-layout">
+              <li key={project.id} className="flex items-center gap-1 border-b border-rule">
+                <a {...linkTo(`/p/${project.id}`)} className="flex min-w-0 flex-1 items-baseline justify-between gap-4 px-2 py-3 transition-colors duration-150 hover:bg-layout">
                   <span className="min-w-0 truncate font-semibold">{project.name}</span>
                   <span className="shrink-0 font-mono text-sm text-lead">{day.format(new Date(project.created_at))}</span>
                 </a>
+                <Button look="quiet" aria-label={`Delete ${project.name}`} onClick={() => setDoomed(project)}>Delete</Button>
               </li>
             ))}
           </ul>
         </section>
+        <dialog ref={dialog} onClose={() => setDoomed(null)} aria-labelledby="delete-title" className="m-auto w-[min(28rem,calc(100vw-2rem))] space-y-4 border border-ink bg-proof p-5 text-ink">
+          <h2 id="delete-title" className="text-xl font-bold">Delete this project?</h2>
+          <p className="break-words">“{doomed?.name}”, its chat and every version will be gone for good. If it's published, its link will stop working.</p>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => dialog.current?.close()}>Keep it</Button>
+            <Button look="danger" onClick={() => void remove()}>Delete project</Button>
+          </div>
+        </dialog>
       </main>
     </div>
   )

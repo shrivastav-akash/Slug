@@ -4,6 +4,7 @@ import { Chat, phaseLabel } from '../parts/Chat'
 import { Composer, FreeTierNotice } from '../parts/Composer'
 import { Galley } from '../parts/Galley'
 import { Preview, type PreviewState } from '../parts/Preview'
+import { Publish } from '../parts/Publish'
 import { Button, buttonLook, Problem, Wordmark } from '../parts/ui'
 import { linkTo } from '../lib/router'
 
@@ -169,7 +170,8 @@ export function Workspace({ id }: { id: string }) {
           onBlur={(event) => void rename(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
           className="min-w-0 flex-1 truncate rounded-type bg-transparent px-1 py-1 font-semibold hover:bg-proof focus:bg-proof"
         />
-        {promptsLeft !== null && <span className="shrink-0 text-sm text-lead">{promptsLeft === 1 ? '1 prompt left' : `${promptsLeft} prompts left`}</span>}
+        {promptsLeft !== null && <span className="hidden shrink-0 text-sm text-lead sm:inline">{promptsLeft === 1 ? '1 prompt left' : `${promptsLeft} prompts left`}</span>}
+        <Publish project={project} busy={live !== null} onChanged={load} onStarted={(turnId) => { setLive({ turnId, phase: 'starting', message: 'Publish', entries: [], preview: null, waiting: false, repair: 0 }); void watch(turnId) }} />
       </header>
       <nav aria-label="Workspace sections" className="grid grid-cols-3 border-b border-ink min-[900px]:hidden">
         {tabs.map(({ id: name, name: label }) => (
@@ -185,7 +187,7 @@ export function Workspace({ id }: { id: string }) {
             {live ? (
               <div className="flex items-center justify-between gap-3">
                 <p className="text-lead">You can close this tab. Slug keeps working.</p>
-                {live.phase !== 'restoring' && <Button onClick={() => void stop()} disabled={stopping}>{stopping ? 'Stopping' : 'Stop'}</Button>}
+                {['starting', 'working', 'repairing'].includes(live.phase) && live.message !== 'Publish' && <Button onClick={() => void stop()} disabled={stopping}>{stopping ? 'Stopping' : 'Stop'}</Button>}
               </div>
             ) : promptsLeft === 0 ? (
               <p>You have no prompts left. Ask the person who shared Slug with you for more.</p>

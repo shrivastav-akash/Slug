@@ -133,9 +133,9 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 | F35 | Restore leaves newer files or the wrong packages | Replace the whole project, reinstall if `package.json` changed | 5 |
 | F36 | Restore during a turn | Blocked by the same one-turn rule | 5 |
 | F37 | Build fails while publishing | Nothing is uploaded; the old site stays live | 6a |
-| F38 | Name taken, reserved or invalid | Unique database name, reserved list, format check, `slug-` prefix | 6a |
+| F38 | Name taken, reserved or invalid | Reserve the name in the database before uploading, so no one can overwrite another app. Reserved list, format check, `slug-` prefix | 6a |
 | F39 | Deep links return 404 | Single-page mode on the Worker | 6a |
-| F40 | Harmful app is published | Owner can unpublish it, which deletes the Worker, and block the user | 6a |
+| F40 | Harmful app is published | `server/src/takedown.ts` deletes the Worker and blocks its owner | 6a |
 | F41 | Published-app limit reached | Refuse with a clear message | 6a |
 | F45 | Users don't know Google may use free-tier prompts | Notice beside the first prompt box | 3c |
 | F42 | Credits run out or the backend is down during a visit | Static portfolio page and example apps still work | 6b |

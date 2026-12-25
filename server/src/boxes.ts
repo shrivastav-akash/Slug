@@ -1,8 +1,9 @@
 // What the turn runner needs from a sandbox. Tests use an in-memory version, so they need no E2B credit.
 import { Sandbox } from 'e2b'
 import type { Workspace } from './agent/workspace.ts'
+import type { AppFiles } from './cloudflare.ts'
 import { limits } from './limits.ts'
-import { connectSandbox, createSandbox, cycleIfOld, packFiles, previewUrl, sandboxWorkspace, type Snapshot, unpackFiles } from './sandbox.ts'
+import { buildFiles, connectSandbox, createSandbox, cycleIfOld, packFiles, previewUrl, sandboxWorkspace, type Snapshot, unpackFiles } from './sandbox.ts'
 
 export type Box = {
   id: string
@@ -10,6 +11,7 @@ export type Box = {
   workspace: Workspace
   pack: () => Promise<Snapshot>
   unpack: (bytes: Uint8Array) => Promise<void>
+  build: () => Promise<AppFiles | 'build_failed' | 'build_too_large'>
   /** Puts off the idle pause. */
   extend: () => Promise<void>
 }
@@ -27,6 +29,7 @@ const wrap = (sandbox: Sandbox): Box => ({
   workspace: sandboxWorkspace(sandbox),
   pack: () => packFiles(sandbox),
   unpack: (bytes) => unpackFiles(sandbox, bytes),
+  build: () => buildFiles(sandbox),
   extend: () => sandbox.setTimeout(limits.sandboxIdleMs),
 })
 

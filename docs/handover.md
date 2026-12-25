@@ -4,8 +4,8 @@
 
 _Rewrite this section each time. Last updated: 2026-12-26 · claude-opus-5-6_
 
-- **Working on:** phase 6a, publishing. Phase 3d's files are ready, but nothing is deployed: follow [DEPLOY.md](../DEPLOY.md) once the accounts exist.
-- **Done:** 1a to 3c, 4 and 5. Slug builds real apps in the browser on this machine.
+- **Working on:** phase 6b, the portfolio page. Phase 3d's files are ready, but nothing is deployed: follow [DEPLOY.md](../DEPLOY.md) once the accounts exist.
+- **Done:** 1a to 3c, 4, 5, and 6a's code. Slug builds real apps in the browser on this machine.
 - **Run it locally:** start Docker, run `npx supabase start`, then `npm run dev` in both `server/` and `web/`, and open http://localhost:5173. `.env.local` holds the local database settings and overrides `.env`.
 - **Tests:** in `server/`, `npm test` (no services), `npm run test:api` (local database), and the `*.check.ts` files (real E2B and Gemini, run by hand).
 - After changing `template/`, run `node --env-file=../.env src/build-template.ts` in `server/`.
@@ -31,7 +31,7 @@ None of these stop phases 1a to 2b.
 - [ ] Database access for the hosted Supabase project, or paste the migration into its SQL editor (3a, live)
 - [ ] `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env` (3c, live)
 - [ ] Google sign-in in Supabase; only GitHub and email are on (3c)
-- [ ] Cloudflare token: add Pages edit and Workers subdomain access; both return 403 (3d, 6a)
+- [ ] A new Cloudflare token with **Workers Scripts: Edit** and **Cloudflare Pages: Edit**. The current one is read-only for Workers, and every change returns 403 (3d, 6a)
 - [ ] A GitHub repository and an OK to push, because Render deploys from one (3d)
 - [ ] Render account (3d)
 

@@ -19,6 +19,10 @@ The parts around it, in `server/src/`:
 
 **Restore:** `runRestore()` in `runner.ts` replaces the files with an old snapshot, then `addVersion()` records them as the newest version. `prune()` removes the oldest versions past the limit.
 
+**Publish:** `app.ts` starts a `publish` turn and reserves the name. `runPublish()` calls `buildFiles()` in `sandbox.ts`, then `deploy()` in `cloudflare.ts`, then records the address. A first publish that fails gives the name back.
+
+**Delete a project:** `deleteProject()` hides it, then `cleanUp()` removes its Worker, sandbox, snapshots and row. A clean-up that fails is repeated at the next start.
+
 In the web app, `web/src/`: `pages/Workspace.tsx` loads the project, and `lib/api.ts` `follow()` reads the live stream and reconnects. Every connection starts with the full state, which replaces what is on screen. `request()` waits for a sleeping API and refreshes an expired login.
 
 Path and package rules are in `paths.ts`. `server/src/cli.ts` runs a turn from a terminal; `evals/run.ts` runs the test prompts.

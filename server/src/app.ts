@@ -2,6 +2,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express'
 import { storable } from './agent/tools.ts'
 import { quotaResetsAt } from './agent/turn.ts'
+import { workerName } from './cloudflare.ts'
 import { type Code, codes } from './codes.ts'
 import { describeTurn } from './describe.ts'
 import type { Limits } from './limits.ts'
@@ -102,10 +103,11 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
 
   app.get('/projects/:id', async (req, res) => {
     const project = await owned(req, res)
-    const [turns, messages, versions] = await Promise.all([store.turns(project.id), store.messages(project.id), store.versions(project.id)])
+    const [publication, turns, messages, versions] = await Promise.all([store.publication(project.id), store.turns(project.id), store.messages(project.id), store.versions(project.id)])
     const byTurn = Map.groupBy(messages, (message) => message.turn_id)
     res.json({
       ...publicProject(project),
+      publication: publication?.url ? { name: publication.worker_name.replace(/^slug-/, ''), url: publication.url, version_id: publication.version_id } : null,
       current_version_id: project.current_version_id,
       versions: versions.map(publicVersion),
       turns: turns.map(({ id, kind, status, error_code, created_at }) => ({
@@ -128,6 +130,44 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
     const turnId = await start(res, project.id, 'chat')
     runner.startChat(project, turnId, message)
     res.status(201).json({ turn_id: turnId })
+  })
+
+  app.delete('/projects/:id', async (req, res) => {
+    const project = await owned(req, res)
+    if (!(await runner.deleteProject(project))) throw new HttpError(409, 'busy')
+    res.sendStatus(204)
+  })
+
+  app.post('/projects/:id/publish', async (req, res) => {
+    const project = await owned(req, res)
+    const version = (await store.versions(project.id)).find((item) => item.id === project.current_version_id)
+    if (!version) throw new HttpError(409, 'nothing_to_publish')
+    const existing = await store.publication(project.id)
+    let worker = existing?.url ? existing.worker_name : '' // a live app keeps its address
+    if (!worker) {
+      const named = workerName(req.body?.name)
+      if ('error' in named) throw new HttpError(400, named.error)
+      worker = named.worker
+    }
+    const turnId = await start(res, project.id, 'publish')
+    try {
+      if (!existing?.url) {
+        // Left behind by a publish that never finished. Its Worker may exist, so remove both.
+        if (existing) await runner.withdraw(project.id, existing.worker_name)
+        if ((await store.publicationCount()) >= limits.publishedApps) throw new HttpError(409, 'apps_full')
+        if (!(await store.reserveName(project.id, worker, version.id))) throw new HttpError(409, 'name_taken')
+      }
+    } catch (error) {
+      await store.finishTurn(turnId, 'failed', error instanceof HttpError ? error.code : 'publish_failed', true)
+      throw error
+    }
+    runner.startPublish(project, turnId, worker, version)
+    res.status(201).json({ turn_id: turnId })
+  })
+  app.delete('/projects/:id/publish', async (req, res) => {
+    const project = await owned(req, res)
+    await runner.unpublish(project, await start(res, project.id, 'publish'))
+    res.sendStatus(204)
   })
 
   app.post('/projects/:id/restore', async (req, res) => {

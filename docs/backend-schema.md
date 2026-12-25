@@ -36,7 +36,7 @@ Every table has `created_at timestamptz not null default now()`.
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | id | uuid | no | gen_random_uuid() | primary key |
-| project_id | uuid | no | | references `projects`, cascade delete |
+| project_id | uuid | yes | | references `projects`, set null on delete, so that deleting a project doesn't lower the daily count |
 | kind | text | no | | `chat`, `restore` or `publish` |
 | status | text | no | 'running' | `running`, `done`, `stopped`, `failed`, `interrupted` |
 | prompts_used | int | no | 0 | 1 for a chat turn; set back to 0 when the prompt is returned |
@@ -76,7 +76,7 @@ Every table has `created_at timestamptz not null default now()`.
 | project_id | uuid | no | | primary key, references `projects`, restrict delete |
 | worker_name | text | no | | unique; `slug-` plus the chosen name |
 | version_id | uuid | no | | references `versions` |
-| url | text | no | | |
+| url | text | no | | empty while the name is reserved but nothing is live |
 
 - Restricting deletes means a project can't disappear while its app is still live.
 

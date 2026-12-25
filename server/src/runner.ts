@@ -3,13 +3,14 @@ import type { Model, Usage } from './agent/model.ts'
 import { runTurn, type TurnResult } from './agent/turn.ts'
 import { storable } from './agent/tools.ts'
 import type { Box, Boxes } from './boxes.ts'
+import type { Publisher } from './cloudflare.ts'
 import type { Code } from './codes.ts'
 import type { Entry } from './describe.ts'
 import type { Limits } from './limits.ts'
 import { SlotsBusyError } from './sandbox.ts'
 import type { Project, Store, Turn, TurnStatus, Version } from './store.ts'
 
-export type Phase = 'starting' | 'working' | 'checking' | 'repairing' | 'saving' | 'restoring'
+export type Phase = 'starting' | 'working' | 'checking' | 'repairing' | 'saving' | 'restoring' | 'building' | 'uploading'
 export type LiveState = { turnId: string; phase: Phase; message: string; entries: Entry[]; preview: string | null; /** The model is busy and will be asked again. */ waiting: boolean; /** Which repair round is running, from 1. */ repair: number }
 export type LiveEvent =
   /** Everything about the turn so far. Replaces what the page has, so nothing can be missed or repeated. */
@@ -31,7 +32,7 @@ type Outcome = { status: TurnStatus; code: Code | null; refund: boolean }
 
 export type Runner = ReturnType<typeof createRunner>
 
-export function createRunner({ store, boxes, model, limits, retryDelays }: { store: Store; boxes: Boxes; model: Model; limits: Limits; retryDelays?: number[] }) {
+export function createRunner({ store, boxes, model, publisher, limits, retryDelays }: { store: Store; boxes: Boxes; model: Model; publisher: Publisher; limits: Limits; retryDelays?: number[] }) {
   const live = new Map<string, Live>()
   /** Errors the browser reported since the files last changed. Written by untrusted code, so treat them as such. */
   const browserErrors = new Map<string, string[]>()
@@ -284,13 +285,86 @@ export function createRunner({ store, boxes, model, limits, retryDelays }: { sto
     }
   }
 
+  async function runPublish(project: Project, turn: Live, worker: string, version: Version) {
+    let outcome: Outcome = { status: 'failed', code: 'publish_failed', refund: true }
+    const wasLive = Boolean((await store.publication(project.id))?.url)
+    try {
+      const { box } = await openBox(project.id, true)
+      update(turn, { phase: 'building', preview: box.url })
+      const files = await box.build()
+      if (typeof files === 'string') outcome.code = files
+      else {
+        update(turn, { phase: 'uploading' })
+        const url = await publisher.deploy(worker, files)
+        await retry(() => store.setPublication(project.id, version.id, url))
+        outcome = { status: 'done', code: null, refund: false }
+      }
+    } catch (error) {
+      if (error instanceof SlotsBusyError) outcome.code = 'slots'
+      else console.error(`Publish ${turn.state.turnId} failed`, error)
+    }
+    try {
+      // A first publish that failed gives its name back. One that was already live stays as it was.
+      if (outcome.status === 'failed' && !wasLive) await withdraw(project.id, worker)
+    } catch (error) {
+      console.error(`${worker} was not cleaned up`, error)
+    }
+    await finish(turn, outcome)
+  }
+
+  /** The Worker goes first: a row without a Worker is harmless, but a Worker without a row would be forgotten. */
+  async function withdraw(projectId: string, worker: string) {
+    await publisher.remove(worker)
+    await store.deletePublication(projectId)
+  }
+
+  /** Every step can be repeated, so a clean-up that fails halfway is finished at the next start. */
+  async function cleanUp(project: Project) {
+    const publication = await store.publication(project.id)
+    if (publication) await withdraw(project.id, publication.worker_name)
+    if (project.sandbox_id) await boxes.kill(project.sandbox_id)
+    await store.deleteSnapshots(await store.snapshotPaths(project.id))
+    await store.deleteProject(project.id)
+    browserErrors.delete(project.id)
+  }
+
   const saveUsage = (userId: string, turnId: string, usage: Usage) =>
     void store.addUsage(userId, turnId, model.name, usage).catch((error) => console.error('Usage was not recorded', error))
 
   return {
+    withdraw,
+
     /** Starts a chat turn that start_turn has already allowed. Returns at once; the work goes on. */
     startChat(project: Project, turnId: string, message: string) {
       void runChat(project, begin(turnId, project.id, message))
+    },
+
+    /** The name must already be reserved for this project. */
+    startPublish(project: Project, turnId: string, worker: string, version: Version) {
+      void runPublish(project, begin(turnId, project.id, 'Publish'), worker, version)
+    },
+
+    /** Runs inside a publish turn, so it can't overlap a build or an upload. */
+    async unpublish(project: Project, turnId: string) {
+      try {
+        const publication = await store.publication(project.id)
+        if (publication) await withdraw(project.id, publication.worker_name)
+        await store.finishTurn(turnId, 'done', null, false)
+      } catch (error) {
+        await store.finishTurn(turnId, 'failed', 'publish_failed', true)
+        throw error
+      }
+    },
+
+    /** Returns false if a turn is running. */
+    async deleteProject(project: Project): Promise<boolean> {
+      await store.markDeleting(project.id, true)
+      if ((await store.turns(project.id)).some((turn) => turn.status === 'running')) {
+        await store.markDeleting(project.id, false)
+        return false
+      }
+      await cleanUp((await store.project(project.id)) ?? project)
+      return true
     },
 
     startRestore(project: Project, turnId: string, version: Version) {
@@ -334,6 +408,9 @@ export function createRunner({ store, boxes, model, limits, retryDelays }: { sto
     async recover() {
       const turns = await store.runningTurns()
       for (const turn of turns) await store.finishTurn(turn.id, 'interrupted', 'interrupted', true)
+      for (const project of await store.deletingProjects()) {
+        await cleanUp(project).catch((error) => console.error(`Project ${project.id} was not fully deleted`, error))
+      }
       return turns.length
     },
   }

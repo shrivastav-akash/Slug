@@ -102,6 +102,33 @@ export function createStore(url: string, secretKey: string) {
     addVersion: (v: { project: string; turn: string | null; label: string; path: string; size: number; passed: boolean; restoredFrom?: number }): Promise<Version> =>
       ok(db.rpc('add_version', { p_project: v.project, p_turn: v.turn, p_label: v.label, p_path: v.path, p_size: v.size, p_passed: v.passed, p_restored_from: v.restoredFrom ?? null })),
 
+    /**
+     * Reserves a name before anything is uploaded, so nobody can overwrite another live app.
+     * An empty url means that it isn't live yet. Returns false if the name is taken.
+     */
+    async reserveName(projectId: string, worker: string, versionId: string): Promise<boolean> {
+      const { error } = await db.from('publications').insert({ project_id: projectId, worker_name: worker, version_id: versionId, url: '' })
+      if (error && error.code !== '23505') throw new Error(`Database: ${error.message}`)
+      return !error
+    },
+    setPublication: (projectId: string, versionId: string, url: string) => ok(db.from('publications').update({ version_id: versionId, url }).eq('project_id', projectId).select('project_id')),
+    deletePublication: (projectId: string) => ok(db.from('publications').delete().eq('project_id', projectId).select('project_id')),
+    async publicationCount(): Promise<number> {
+      const { count, error } = await db.from('publications').select('*', { count: 'exact', head: true })
+      if (error || count === null) throw new Error(`Database: ${error?.message}`)
+      return count
+    },
+    publicationNamed: async (worker: string): Promise<Publication | null> =>
+      (await ok(db.from('publications').select('project_id, worker_name, version_id, url').eq('worker_name', worker)))[0] ?? null,
+    blockUser: (userId: string) => ok(db.from('profiles').update({ blocked: true }).eq('user_id', userId).select('user_id')),
+
+    /** Hides the project and stops new turns from starting. The caller then checks that none is running. */
+    markDeleting: (id: string, deleting: boolean) => ok(db.from('projects').update({ deleting_at: deleting ? new Date().toISOString() : null }).eq('id', id).select('id')),
+    deletingProjects: (): Promise<Project[]> => ok(db.from('projects').select(PROJECT).not('deleting_at', 'is', null)),
+    deleteProject: (id: string) => ok(db.from('projects').delete().eq('id', id).select('id')),
+    async snapshotPaths(projectId: string): Promise<string[]> {
+      return (await ok(files().list(projectId, { limit: 1_000 }))).map(({ name }) => `${projectId}/${name}`)
+    },
     deleteVersion: (id: string) => ok(db.from('versions').delete().eq('id', id).select('id')),
     async publication(projectId: string): Promise<Publication | null> {
       return (await ok(db.from('publications').select('project_id, worker_name, version_id, url').eq('project_id', projectId)))[0] ?? null

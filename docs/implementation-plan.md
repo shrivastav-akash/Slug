@@ -146,14 +146,14 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 - Goal: a public link for each app.
 - Changes: build, upload, update, unpublish, name checks, delete a project.
 - Test checklist:
-  - [ ] F37: a failing build leaves the live app unchanged
-  - [ ] F38: taken, reserved, uppercase and overlong names are handled
-  - [ ] F39: refreshing a deep link works
-  - [ ] F40: unpublishing makes the link stop working; a blocked user can't publish
-  - [ ] F41: with the limit set to 1, a second app is refused
-  - [ ] Deleting a published project also removes its Worker
+  - [x] F37: a failing build leaves the live app unchanged
+  - [x] F38: taken, reserved, uppercase and overlong names are handled
+  - [ ] F39: refreshing a deep link works (the setting is sent, but only a real Worker can prove it)
+  - [x] F40: unpublishing makes the link stop working; a blocked user can't publish
+  - [x] F41: with the limit set to 1, a second app is refused
+  - [x] Deleting a published project also removes its Worker
 - Rollback: republish the previous version from its snapshot.
-- Status: not started
+- Status: **code done 2026-12-26, not tried on Cloudflare.** The token in `.env` can list Workers but not change them. Everything else is tested against a stand-in that follows their documented API, and a real app was built and packed in 2.6 seconds
 
 ## Phase 6b: Portfolio page
 
