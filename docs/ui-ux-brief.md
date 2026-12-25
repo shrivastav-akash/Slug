@@ -1,6 +1,6 @@
 # UI/UX brief: Slug
 
-_Last updated: 2026-12-25 · claude-opus-5-6_
+_Last updated: 2026-12-26 · claude-opus-5-6_
 
 ## Idea
 In letterpress printing, a **slug** is one line of type cast in metal. Lines are stacked in a tray, proofed, corrected and printed. Slug builds apps the same way: a line at a time, with proofs as you go.
@@ -48,12 +48,15 @@ A narrow vertical rail holds every version as a solid bar, like stacked lines of
 | Projects | Start or resume | Write a prompt, open, rename, delete |
 | Workspace | Build | Send, Stop, preview, restore, publish |
 
-**Workspace layout, left to right:** chat (about 380 px), preview (the rest), galley (about 72 px). The top bar holds the project name, credits and Publish. Below 900 px it becomes three tabs: Chat, Preview, Versions.
+**Workspace layout, left to right:** chat (about 380 px), preview (the rest), galley (about 72 px). The top bar holds the project name, prompts left and Publish. Below 900 px it becomes three tabs: Chat, Preview, Versions.
+
+## Free-tier notice
+Show this beside the first prompt box: "Slug uses Google's free Gemini tier. Google may use what you type to improve its products, so don't enter private information."
 
 ## States to design
 - **Turn:** starting, thinking, editing a file, checking, repairing (1 of 3), done, done with errors, stopped, interrupted.
 - **Preview:** starting, live, restarting, paused, busy, failed.
-- **System:** API waking up, connection lost, no credits, daily limit reached.
+- **System:** API waking up, connection lost, no prompts left, daily limit reached (with the reset time).
 
 Never show a spinner alone. Say what is happening.
 

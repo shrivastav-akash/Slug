@@ -1,21 +1,21 @@
 # App flow: Slug
 
-_Last updated: 2026-12-25 · claude-opus-5-6_
+_Last updated: 2026-12-26 · claude-opus-5-6_
 
 `F` numbers refer to the failure modes in [TRD.md](TRD.md).
 
 ## Screens
 - **Landing (`/`)**, public and static: what Slug is, a recorded build, example apps, sign in.
-- **Projects (`/projects`)**: prompt box, project list, credits left. Leads to a workspace.
+- **Projects (`/projects`)**: prompt box, project list, prompts left. Leads to a workspace.
 - **Workspace (`/p/:id`)**: chat, preview, versions, publish.
-- **No credits**: shown inside Projects when the balance is $0. Explains that building is by invitation and links to the examples.
+- **No prompts**: shown inside Projects when none are left. Explains that building is by invitation and links to the examples.
 
 ## User journeys
 
 ### Sign in
 1. The visitor chooses Google or GitHub on the landing page.
 2. Supabase signs them in and returns them to Projects.
-3. The first API call creates their profile with a $0 balance.
+3. The first API call creates their profile with 0 prompts.
 
 Edge cases:
 - Cancelled or failed sign-in: back to Landing with a message.
@@ -27,7 +27,7 @@ Edge cases:
 3. The workspace opens. Steps appear as they happen ("Editing `src/App.tsx`").
 4. The preview loads when the dev server is ready, and updates as files change.
 5. Checks run. Errors go back to the agent for repair.
-6. The version is saved, and the chat shows a summary and cost.
+6. The version is saved, and the chat shows a summary and the prompts left.
 
 Edge cases:
 - Refresh or closed tab: the turn continues and the page catches up (F24).
@@ -75,7 +75,7 @@ flowchart LR
   Landing --> SignIn[Sign in] --> Projects
   Landing --> Examples[Example apps]
   Projects --> Workspace
-  Projects --> NoCredits[No credits] --> Examples
+  Projects --> NoPrompts[No prompts] --> Examples
   Workspace --> Versions --> Workspace
   Workspace --> Publish --> Live[Published app]
 ```

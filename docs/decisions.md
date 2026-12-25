@@ -2,7 +2,33 @@
 
 _Newest first. Log the why, not just the what._
 
-All entries below were made on 2026-12-25 by claude-opus-5-6, from your instruction to keep this a portfolio project at almost zero cost. They become final when you approve the implementation plan.
+Entries dated 2026-12-25 were made by claude-opus-5-6, from your instruction to keep this a portfolio project at almost zero cost, unless an entry says otherwise. You approved the plan on 2026-12-26.
+
+### 2026-12-26 · Limits count prompts, not dollars
+- Context: Gemini's free tier has a request quota and no price, so dollar caps don't fit.
+- Decision: 0 prompts for new users, 30 a day for everyone together, 1 per chat turn. Given back when the failure isn't the user's.
+- Why: simple to explain and to enforce in one database call. Token counts are still recorded for each request.
+- Made by: user (approved), claude-opus-5-6 (refund rules)
+
+### 2026-12-26 · Local database for development
+- Context: the Supabase project in `.env` isn't reachable for schema changes from this machine.
+- Decision: develop phases 3a to 5 against a local Supabase started with its CLI. Apply the same migration files to the hosted project once access exists.
+- Why: real Postgres, login and storage, no risk to live data, and no waiting.
+- Made by: claude-opus-5-6
+
+### 2026-12-25 · Gemini free tier instead of Claude
+- Context: you're on Claude Pro, which includes no API credits, and you already have a Gemini key.
+- Options: Claude Haiku (needs a $5 purchase), Gemini Helium, Gemini 3.5 Flash-Lite, Gemini Neon (paid only).
+- Decision: Gemini, chosen by you. Start with `gemini-helium` and compare it with `gemini-3.5-flash-lite` in phase 1b.
+- Why: $0 to run. A real tool call worked on both models with your key.
+- Trade-offs: a daily quota, and Google may use free-tier content. Revisit if quality or quota gets in the way.
+- Model code stays in one file so switching is easy, but there is no multi-provider layer.
+- Made by: user (provider), claude-opus-5-6 (model)
+
+### 2026-12-25 · Append-only still applies with Gemini
+- Decision: keep the append-only rule below.
+- Why: Gemini also requires its thought steps to be returned unchanged.
+- Made by: claude-opus-5-6
 
 ### 2026-12-25 · Slug has its own identity
 - Context: the starting idea was "a clone of Lovable".
@@ -10,7 +36,7 @@ All entries below were made on 2026-12-25 by claude-opus-5-6, from your instruct
 - Why: it's safer to publish, and original work is stronger in a portfolio.
 - Made by: claude-opus-5-6
 
-### 2026-12-25 · Haiku 5.5 first, chosen by test
+### 2026-12-25 · Haiku 5.5 first, chosen by test (replaced by the Gemini entry above)
 - Context: the model is the only real running cost.
 - Options: Haiku 5.5 (about $4 per 300 prompts), Sonnet 5.6 (about $69).
 - Decision: start with Haiku, set by an environment variable, and confirm in phase 1b.
@@ -54,8 +80,8 @@ All entries below were made on 2026-12-25 by claude-opus-5-6, from your instruct
 - Why: a frame can't send E2B's access header, and a proxy must also carry the hot reload connection. Revisit before opening to the public.
 - Made by: claude-opus-5-6
 
-### 2026-12-25 · Credits double as invitations
-- Decision: anyone can sign in, but the starting balance is $0 and you grant credit.
+### 2026-12-25 · Prompt balance doubles as an invitation
+- Decision: anyone can sign in, but the starting balance is 0 and you grant prompts.
 - Why: one mechanism covers both access and spending, with no invite system to build.
 - Made by: claude-opus-5-6
 

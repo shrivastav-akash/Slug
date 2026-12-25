@@ -1,13 +1,13 @@
 # Backend schema: Slug
 
-_Last updated: 2026-12-25 · claude-opus-5-6_
+_Last updated: 2026-12-26 · claude-opus-5-6_
 
 ## Access model
 - The browser uses Supabase for **login only**. All data goes through the API.
 - RLS is on for every table with **no client policies**, so browser keys can't read or write anything.
 - The API uses the secret key, which bypasses RLS. Every query must therefore filter by the signed-in user.
 - Database functions can be run only by the server role.
-- Money is stored as whole micro-dollars (`1,000,000` = $1).
+- Usage is limited by counting prompts, not money. The rules are in [TRD.md](TRD.md).
 
 Every table has `created_at timestamptz not null default now()`.
 
@@ -17,7 +17,7 @@ Every table has `created_at timestamptz not null default now()`.
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | user_id | uuid | no | | primary key, references `auth.users`, cascade delete |
-| balance_microusd | bigint | no | 0 | check `>= 0`; you grant credit in the Supabase dashboard |
+| prompts_left | int | no | 0 | check `>= 0`; you grant prompts in the Supabase dashboard |
 | blocked | boolean | no | false | stops building and publishing |
 
 ### projects
@@ -39,7 +39,7 @@ Every table has `created_at timestamptz not null default now()`.
 | project_id | uuid | no | | references `projects`, cascade delete |
 | kind | text | no | | `chat`, `restore` or `publish` |
 | status | text | no | 'running' | `running`, `done`, `stopped`, `failed`, `interrupted` |
-| reserved_microusd | bigint | no | 0 | held at the start, settled at the end |
+| prompts_used | int | no | 0 | 1 for a chat turn; set back to 0 when the prompt is returned |
 | error_code | text | yes | | shown as a plain message |
 | finished_at | timestamptz | yes | | |
 
@@ -52,7 +52,7 @@ Every table has `created_at timestamptz not null default now()`.
 | project_id | uuid | no | | references `projects`, cascade delete |
 | turn_id | uuid | no | | references `turns` |
 | role | text | no | | `user` or `assistant` |
-| content | jsonb | no | | the exact API content blocks |
+| content | jsonb | no | | the exact API steps, including `thought` steps |
 
 - Index: `(project_id, id)`
 - **Never updated.** Rows are only added, or deleted with the project.
@@ -87,19 +87,17 @@ Every table has `created_at timestamptz not null default now()`.
 | user_id | uuid | yes | | set null if the user is deleted |
 | turn_id | uuid | yes | | set null if the turn is deleted |
 | model | text | no | | |
-| input_tokens, cache_write_tokens, cache_read_tokens, output_tokens | int | no | 0 | |
-| cost_microusd | bigint | no | | calculated from the price table in code |
+| input_tokens, cached_tokens, thought_tokens, output_tokens | int | no | 0 | one row per model request |
 
-- Index: `(created_at)` for the daily cap.
-- Rows survive project deletion, so spend totals stay correct.
+- Rows survive project deletion, so usage totals stay correct.
 
 ## Database functions
-- **`start_turn(user, project, kind, reserve, daily_cap)`**, in one transaction:
+- **`start_turn(user, project, kind, daily_cap)`**, in one transaction:
   1. Take one global lock, so two users can't both pass the daily cap.
   2. Check that the user owns the project and isn't blocked.
-  3. Check today's spend plus all open reservations against the cap.
-  4. Subtract the reserve from the balance and insert the running turn.
-- **`finish_turn(turn, status)`**: only acts on a running turn. Adds up its usage, returns the unused reserve and sets the status. Calling it twice changes nothing.
+  3. For a chat turn, check today's prompts (since midnight Pacific) against the cap.
+  4. For a chat turn, take one prompt from the balance. Insert the running turn.
+- **`finish_turn(turn, status)`**: only acts on a running turn. Sets the status, and gives the prompt back if the turn failed, was interrupted or got no model reply. Calling it twice changes nothing.
 
 ## Relationships
 ```mermaid
@@ -109,7 +107,7 @@ erDiagram
   PROJECTS ||--o{ VERSIONS : has
   PROJECTS ||--o| PUBLICATIONS : "published as"
   TURNS ||--o{ MESSAGES : contains
-  TURNS ||--o{ USAGE_EVENTS : costs
+  TURNS ||--o{ USAGE_EVENTS : uses
 ```
 
 ## Clean-up order

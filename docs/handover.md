@@ -1,35 +1,54 @@
 # Handover
 
 ## Current state
-_Rewrite this section each time. Last updated: 2026-12-25 · claude-opus-5-6_
-- **Working on:** phase 0, docs and setup.
-- **Done:** planning docs, living docs, git repository, `.gitignore`, `.env.example`. No app code yet.
-- **Next step:** you approve [implementation-plan.md](implementation-plan.md). Then phase 1a.
-- **Open questions:**
-  - Do you have a Claude Max, Ultra or Team plan? Its monthly API credits could cover the model cost.
-  - Is "Slug" the final name?
-  - Are the proposed entries in [constraints.md](constraints.md) right?
+
+_Rewrite this section each time. Last updated: 2026-12-26 · claude-opus-5-6_
+
+- **Working on:** phase 1a, the agent loop in a terminal.
+- **Done:** planning docs, limits changed to prompt counts, plan approved.
+- **How to work:** build every phase in order without stopping, update docs, then one commit and tag per phase. Push only when the user says so.
 - **Gotchas:**
+  - Run with `BUILD_MODEL=gemini-helium` in front of the command until `.env` is fixed; it still names a Claude model.
+  - The connected Supabase tool is signed in to a **different account**. Never run migrations through it: it only shows unrelated projects.
   - E2B kills sandboxes after 5 minutes by default, and new E2B projects make previews private.
   - `tsc --noEmit` checks nothing in Vite's starter. Use `tsc -b`.
-  - Haiku costs 5x more once a prompt passes 100,000 tokens, cached tokens included.
-  - Editing stored messages can make Claude reject the conversation.
-  - `Slug.md` is the original idea. Where it differs, `docs/` wins.
+  - Gemini's `thought` steps must be sent back unchanged.
+  - Gemini's daily quota is per project, not per key, and resets at midnight Pacific.
+  - `docs/` is in `.gitignore`, but files from the first commit are still tracked. New docs need `git add -f`.
+  - `Slug.md` is the original idea, now in `docs/`. Where it differs, the other docs win.
 
-## Accounts you need to create
-Put keys in `.env`, never in chat or git. Skip the payment method wherever it's optional, so the service stops instead of billing.
+## Needed from the user
 
-- [ ] **Claude Console (before 1a):** buy the $5 minimum or claim plan credits. Create a workspace for Slug, set its spend limit to $5, and turn auto-reload off.
-- [ ] **E2B Hobby (before 2a):** some accounts are asked for a one-time $5 card check, which is added as credit.
-- [ ] **Supabase free (before 2b):** one project; free accounts can have two active.
-- [ ] **Google and GitHub sign-in apps (before 3a):** connect them in Supabase.
-- [ ] **Cloudflare free (before 3d):** choose your `workers.dev` name carefully, because it appears in every published link.
-- [ ] **Render free (before 3d):** keep other free services off this workspace, because they share 750 hours a month.
+None of these stop phases 1a to 2b.
+
+- [ ] Set `BUILD_MODEL=gemini-helium` in `.env`
+- [ ] Free daily limits for Gemini Helium and 3.5 Flash-Lite, from AI Studio (sets the daily cap)
+- [ ] Database access for the hosted Supabase project, or paste the migration into its SQL editor (3a, live)
+- [ ] `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env` (3c, live)
+- [ ] Google sign-in in Supabase; only GitHub and email are on (3c)
+- [ ] Cloudflare token: add Pages edit and Workers subdomain access; both return 403 (3d, 6a)
+- [ ] A GitHub repository and an OK to push, because Render deploys from one (3d)
+- [ ] Render account (3d)
+
+Keys checked on 2026-12-26: Gemini, E2B, Supabase and Cloudflare all answer.
 
 ## Session log
+
 _Newest first. One short entry per session._
 
+### 2026-12-26 · claude-opus-5-6
+
+- What changed: plan approved; limits count prompts; every service key checked.
+- Why: user's decision.
+
+### 2026-12-25 · claude-opus-5-6 (second entry)
+
+- What changed: moved the plan from Claude to Gemini's free tier and recorded the user's answers.
+- Why: user's decision; Claude Pro has no API credits.
+- Left unfinished: approval of the new limits and the plan.
+
 ### 2026-12-25 · claude-opus-5-6
+
 - What changed: reviewed `Slug.md`, checked vendor limits, wrote all docs, started the repository.
 - Why: to settle risks and cost before writing code.
 - Left unfinished: plan approval and account setup.

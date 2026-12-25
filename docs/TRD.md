@@ -1,6 +1,6 @@
 # TRD: Slug
 
-_Last updated: 2026-12-25 · claude-opus-5-6_
+_Last updated: 2026-12-26 · claude-opus-5-6_
 
 This doc is the single source for **limits** and **failure modes**. Other docs link here instead of repeating numbers.
 
@@ -10,7 +10,7 @@ This doc is the single source for **limits** and **failure modes**. Other docs l
 | Web app | React, Vite, TypeScript, Tailwind, shadcn/ui on Cloudflare Pages | $0 | Same stack Slug generates; stays up when the API sleeps | Serving it from Render (landing page would sleep too) |
 | API | Node, Express, TypeScript on Render free | $0 | Your strength; allows long requests | Workers (poor fit for long agent turns), a paid server |
 | Database, auth, files | Supabase free (Postgres, Auth, Storage) | $0 | One service for three needs | MongoDB plus separate auth and storage |
-| Model | Claude Haiku 5.5, set by `BUILD_MODEL` | about $4 per 300 prompts | 20x cheaper per token than Sonnet 5.6 | Sonnet 5.6 (about $69 per 300 prompts) |
+| Model | Gemini Helium (`gemini-helium`), set by `BUILD_MODEL` | $0 on the free tier | Your choice of provider; strongest Gemini model on the free tier | Gemini 3.5 Flash-Lite (free, weaker), Gemini Neon (paid only), Claude (no free tier) |
 | Sandbox | E2B Hobby, 2 vCPU, 2 GiB | $0 until the $100 credit ends | Real Linux; paused sandboxes aren't billed for compute | Daytona, WebContainers |
 | Published apps | One static Cloudflare Worker per app on `workers.dev` | $0 | Free URL, own origin per app, single-page routing built in | R2 with a wildcard domain (needs a paid domain) |
 | Live updates | Server-Sent Events read with `fetch` | $0 | One-way stream; `fetch` can send the auth header | `EventSource` (can't send headers), WebSockets |
@@ -18,7 +18,7 @@ This doc is the single source for **limits** and **failure modes**. Other docs l
 Reasons are recorded in [decisions.md](decisions.md).
 
 ## System overview
-The browser talks to the API. The API is the only part that holds secrets. It calls Claude, runs the requested tools inside an E2B sandbox, saves messages and file snapshots to Supabase, and publishes builds to Cloudflare. The browser loads the preview directly from the sandbox URL. Diagram: [architecture.md](architecture.md).
+The browser talks to the API. The API is the only part that holds secrets. It calls Gemini, runs the requested tools inside an E2B sandbox, saves messages and file snapshots to Supabase, and publishes builds to Cloudflare. The browser loads the preview directly from the sandbox URL. Diagram: [architecture.md](architecture.md).
 
 ## Agent tools
 | Tool | Rules |
@@ -34,25 +34,26 @@ The browser talks to the API. The API is the only part that holds secrets. It ca
 - There is no general shell tool.
 
 ## Conversation rules
-- **Append-only.** Current Claude models tie thinking blocks to everything before them, and editing earlier messages can cause a 400.
-- Store each assistant message exactly as returned, and only once it is complete. Drop half-streamed messages.
-- If a turn stops after a tool request, append an error `tool_result` for it. Never leave one unanswered.
+- Use Gemini's Interactions API with `store: false`. Slug's database holds the history, not Google's conversation storage.
+- **Append-only.** Gemini requires its `thought` steps to be sent back exactly as received. Changing earlier steps also loses the cache discount.
+- Store each model response exactly as returned, and only once it is complete. Drop half-streamed responses.
+- If a turn stops after a `function_call`, append an error `function_result` for it. Never leave one unanswered.
+- One response can hold several tool requests. Run them in order and answer all of them.
 - Notes such as "the user restored version 2" are appended to the next user message.
 - The file tree and file contents come from tools, not the system prompt, so the cached prefix stays stable.
-- When a release changes the system prompt or tools, older chats must still work. Phase 1a tests `prefix_mismatch_behavior` for this.
+- When a release changes the system prompt or tools, older chats must still work. Phase 1a tests this with Gemini.
 
 ## Limits
 | Limit | Value | Reason |
 |---|---|---|
-| Claude workspace spend | $5/month, auto-reload off | Final hard stop |
-| All users, per day | $0.50 | Stops a bad day using the month |
-| One turn | $0.10 | Stops loops (raise it if Sonnet is chosen) |
-| New user balance | $0 | Building is by invitation |
+| Google project billing | off | Final hard stop: requests fail instead of costing money |
+| All users, per day | 30 prompts | Shares the free daily quota; adjust once the quota is known |
+| New user balance | 0 prompts | Building is by invitation; you grant prompts, such as 20 |
 | Model steps per turn | 25 | Stops loops |
 | Turn duration | 10 minutes | Below Render's 15-minute sleep |
 | Repair rounds per turn | 3, or fewer if an error repeats | Stops paying for no progress |
 | Output per model response | 16,000 tokens | Fits a large file |
-| Prompt size | 90,000 tokens | Haiku costs 5x more above 100,000 |
+| Prompt size | 90,000 tokens | Keeps requests small; to be checked against the free per-minute token limit |
 | Turns at once, per project | 1 | Prevents conflicting edits |
 | Turns at once, all users | 3 | Small server memory |
 | Running sandboxes | 8 | E2B Hobby allows 10 |
@@ -65,21 +66,31 @@ The browser talks to the API. The API is the only part that holds secrets. It ca
 | Published apps, all users | 80 | Cloudflare free allows 100 Workers |
 | User message | 8,000 characters | Bounds cost |
 
+### How prompts are counted
+You approved counting prompts instead of dollars on 2026-12-26.
+
+- A chat turn takes 1 prompt when it starts. Restore and publish take none.
+- The prompt is given back if the turn ends as `failed` or `interrupted`, or if the model never replied. That covers a used-up Google quota, overload, a busy sandbox slot and a server restart.
+- A turn that reaches a step or time cap, or that the user stops after a reply, still counts.
+- The daily count resets at midnight Pacific, the same moment as Gemini's daily quota.
+- **Keep billing off** on the Google project. Then a used-up quota stops requests instead of costing money.
+
 ## Failure modes
 Each row is proved by a check with the same ID in [implementation-plan.md](implementation-plan.md).
 
 ### Agent and model
 | ID | What breaks | What Slug does | Phase |
 |---|---|---|---|
-| F1 | Agent loops or spends too much | Step, time and cost caps end the turn with a clear message | 1a |
+| F1 | Agent loops | Step and time caps end the turn with a clear message | 1a |
 | F2 | Interrupted tool request breaks the next message | Append an error result on load | 1a |
-| F3 | Rate limit, overload or network failure | Retry with backoff, then end the turn and keep the work | 1a |
+| F3 | Rate limit, overload (a 503 was seen in testing) or network failure | Retry with backoff, then end the turn and keep the work | 1a |
 | F4 | Output cut off at the token limit | Never run a cut-off tool request; tell the model to write smaller pieces | 1a |
 | F5 | `edit_file` text doesn't match, or matches twice | Return the closest text or the match count | 1a |
 | F6 | Path escape or config edit | Reject and explain | 1a |
-| F7 | Prompt changes break old chats | Setting tested in 1a; fall back to a fresh chat with a file summary | 1a |
-| F8 | Haiku isn't good enough at building | Compare on 10 prompts, then choose | 1b |
+| F7 | Prompt changes break old chats | Tested in 1a; fall back to a fresh chat with a file summary | 1a |
+| F8 | The free model isn't good enough at building | Compare on 10 prompts, then choose | 1b |
 | F9 | User asks for login or a database | Say it isn't supported, offer browser storage, never fake it | 1b |
+| F44 | The free daily request quota runs out | Tell it apart from a short rate limit, say when it resets (midnight Pacific), charge nothing | 1a |
 
 ### Sandbox and preview
 | ID | What breaks | What Slug does | Phase |
@@ -100,11 +111,11 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 |---|---|---|---|
 | F20 | One user reads another's project | Server checks ownership; RLS on with no client policies | 3a |
 | F21 | User raises their own balance | Clients have no write access to any table | 3a |
-| F22 | Parallel requests overspend | Reserve cost in one atomic database call | 3a |
+| F22 | Parallel requests overspend | Take the prompt in one atomic database call | 3a |
 | F23 | Double-click or two tabs start two turns | Partial unique index allows one running turn | 3b |
 | F24 | Refresh or closed tab mid-turn | Turn continues; the page reloads saved messages and rejoins the stream | 3b |
-| F25 | Server restarts mid-turn | On boot, mark running turns interrupted, settle cost, recover files | 3b |
-| F26 | Stop pressed | Abort the model call, save files, settle cost | 3b |
+| F25 | Server restarts mid-turn | On boot, mark running turns interrupted, give the prompt back, recover files | 3b |
+| F26 | Stop pressed | Abort the model call, save files, finish the turn | 3b |
 | F27 | Login expires mid-stream | Refresh the token and reconnect | 3c |
 | F28 | API is asleep (about a minute to wake) | "Waking up" state with retries | 3d |
 | F29 | Supabase pauses after a quiet week | Daily scheduled Worker makes a few database queries | 3d |
@@ -124,8 +135,9 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 | F39 | Deep links return 404 | Single-page mode on the Worker | 6a |
 | F40 | Harmful app is published | Owner can unpublish it, which deletes the Worker, and block the user | 6a |
 | F41 | Published-app limit reached | Refuse with a clear message | 6a |
+| F45 | Users don't know Google may use free-tier prompts | Notice beside the first prompt box | 3c |
 | F42 | Credits run out or the backend is down during a visit | Static portfolio page and example apps still work | 6b |
-| F43 | Long chat passes the prompt limit | Until phase 7, stop with a message; then use the API's compaction | 7 |
+| F43 | Long chat passes the prompt limit | Until phase 7, stop with a message; then summarize and continue in a fresh history | 7 |
 
 ## Data
 Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `.tar.gz` files in a private Storage bucket. They hold source files only.
@@ -135,7 +147,7 @@ Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `
 ## APIs and integrations
 | Service | Purpose | Auth |
 |---|---|---|
-| Claude Messages API | Agent | API key, server only |
+| Gemini Interactions API (`@google/genai`) | Agent | API key, server only |
 | E2B SDK (2.67.0 or later; template with envd 0.12.0 or later) | Sandboxes | API key, server only |
 | Supabase | Auth, database, files | Publishable key in the browser for login only; secret key on the server |
 | Cloudflare Workers API | Publish and unpublish | Token limited to editing Workers, server only |
@@ -152,18 +164,21 @@ Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `
 - **Secrets:** `.env` locally (ignored by git), dashboard settings in production. Names are in `.env.example`.
 
 ## Monthly cost
-Assumes 300 prompts, each with 300,000 cached tokens read, 40,000 written and 10,000 output. Phase 1b replaces this with measurements.
-
-| Item | Haiku 5.5 | Sonnet 5.6 |
+| Item | Free tier | If billing were turned on |
 |---|---|---|
-| Model | about $4 | about $69 |
-| Sandboxes, 20 hours | $2.70 from the $100 credit | same |
+| Model, 300 prompts | $0 | about $50 on Helium, about $14 on Flash-Lite |
+| Sandboxes, 20 hours | $2.70 from E2B's one-time $100 credit | same |
 | Hosting, database, publishing | $0 | $0 |
 
-At $5/month, Sonnet allows only about 20 prompts. The $100 sandbox credit covers about 750 hours and doesn't renew. With no payment method, E2B blocks the workspace when it runs out instead of billing.
+- Paid figures assume 300,000 cached tokens read, 40,000 written and 10,000 output per prompt. Phase 1b measures the real numbers.
+- On the free tier the limit is requests, not money. One prompt can use up to 25 requests, so the daily quota sets how many prompts are possible.
+- The E2B credit covers about 750 hours and doesn't renew. With no payment method, the workspace is blocked when it runs out.
 
 ## Risks and unknowns
-- Haiku 5.5 is positioned for high-volume tasks, not app building. Phase 1b tests it.
+- **Free quota:** Google shows your limits only in AI Studio, so the number of prompts per day is unknown until you check.
+- **Privacy:** Google may use free-tier content to improve its products. Don't enter anything private.
+- **Quality:** Google recommends the paid Neon model for complex software work. Phase 1b tests whether Helium is enough.
+- **Overload:** a test request to Gemini Hydrogen returned a 503 on 2026-12-25.
 - Free plans can change. Each was checked on 2026-12-25.
 - Not yet verified:
   - hot reload through E2B

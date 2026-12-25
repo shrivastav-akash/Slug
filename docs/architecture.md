@@ -1,6 +1,6 @@
 # Architecture
 
-_Last updated: 2026-12-25 · claude-opus-5-6 · **planned, nothing is built yet**_
+_Last updated: 2026-12-26 · claude-opus-5-6 · **planned, nothing is built yet**_
 
 ## Map
 ```mermaid
@@ -8,7 +8,7 @@ flowchart LR
   Web[Web app<br/>Cloudflare Pages] -->|requests and stream| API[API<br/>Render]
   Web -->|login only| Auth[Supabase Auth]
   Web -->|iframe| Preview[Vite dev server]
-  API --> Claude[Claude API]
+  API --> Gemini[Gemini API]
   API --> DB[(Supabase Postgres)]
   API --> Files[(Supabase Storage<br/>snapshots)]
   API -->|tools| Sandbox
@@ -22,13 +22,13 @@ flowchart LR
 | Part | Responsibility | Lives in | Talks to |
 |---|---|---|---|
 | Web app | Screens, live stream, preview frame | `web/` | API, Supabase Auth, sandbox URL |
-| API | Access checks, turns, spending, publishing | `server/` | Everything else |
+| API | Access checks, turns, prompt balance, publishing | `server/` | Everything else |
 | Starter app | What every generated app begins as | `template/` | Built into the E2B template |
-| Test prompts | Measure quality and cost | `evals/` | Agent code in `server/` |
+| Test prompts | Measure quality and requests used | `evals/` | Agent code in `server/` |
 | Database changes | Tables and functions | `supabase/migrations/` | Supabase |
 
 ## Data flow
-- **Build:** message → reserve cost → agent loop (Claude, then tools in the sandbox) → checks → snapshot → settle cost.
+- **Build:** message → take a prompt → agent loop (Gemini, then tools in the sandbox) → checks → snapshot → finish the turn.
 - **Preview:** the browser loads the sandbox URL directly. Errors come back through `postMessage`, then the API.
 - **Publish:** build in the sandbox → API copies the output → Cloudflare.
 
@@ -40,7 +40,7 @@ flowchart LR
 ## External services
 | Service | Used for | Where config and secrets live |
 |---|---|---|
-| Claude API | Agent | API environment |
+| Gemini API | Agent | API environment |
 | E2B | Sandboxes | API environment |
 | Supabase | Login, data, snapshots | API environment; public values in the web build |
 | Cloudflare | Web app, published apps, keep-alive | API environment (publishing token), dashboard |

@@ -1,15 +1,15 @@
 # Flow
 
-_Last updated: 2026-12-25 · claude-opus-5-6 · **planned; file and function names are added as each part is built**_
+_Last updated: 2026-12-26 · claude-opus-5-6 · **planned; file and function names are added as each part is built**_
 
 ## A user sends a message
 1. Web posts the message to the API with the login token.
 2. API checks the login, ownership and message length.
-3. `start_turn` reserves cost and creates the running turn. If it refuses, nothing else happens.
+3. `start_turn` takes one prompt and creates the running turn. If it refuses, nothing else happens.
 4. API replies with the turn ID straight away. The turn continues in the background.
 5. Web opens the stream for that turn.
 6. The runner resumes or rebuilds the sandbox, then loops:
-   1. Call Claude with the stored messages.
+   1. Call Gemini with the stored messages.
    2. Save the complete reply and its usage.
    3. Run the requested tools and save the results.
    4. Stop when no tool is requested or a cap is reached.
@@ -25,7 +25,7 @@ Failure handling: every exit, including Stop and errors, goes through step 8. If
 
 ## The API starts up
 1. Find turns still marked running.
-2. Mark each one interrupted through `finish_turn`, which settles its cost.
+2. Mark each one interrupted through `finish_turn`, which gives the prompt back.
 3. When the project is next opened:
    - If the sandbox is alive, save its files as a "recovered" version.
    - If it's gone, rebuild from the last version and tell the agent in the next message.
