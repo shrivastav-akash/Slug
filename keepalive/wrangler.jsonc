@@ -1,0 +1,10 @@
+{
+  "name": "slug-keepalive",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "triggers": { "crons": ["17 6 * * *"] },
+  // Replace with the API's address on Render before deploying.
+  "vars": { "API_URL": "https://slug-api.onrender.com" },
+  "observability": { "enabled": true }
+}

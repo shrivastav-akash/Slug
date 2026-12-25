@@ -111,12 +111,12 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 - Test checklist:
   - [ ] F28: after 20 idle minutes, the site shows "waking up" and then works
   - [ ] F29: the keep-alive's queries show in the database logs
-  - [ ] F30: the API runs locally against production data, following written steps
+  - [ ] F30: the API runs locally against production data, following written steps (steps are in `DEPLOY.md`)
   - [ ] F31: a request from another origin is refused, and a 5-minute turn streams to the end
-  - [ ] No secret appears in the built web files
+  - [x] No secret appears in the built web files
   - [ ] Memory stays under 512 MB with 3 turns running
 - Rollback: redeploy the previous release in each dashboard.
-- Status: not started
+- Status: **files ready, not deployed.** Needs the user's accounts and an OK to push. Checked locally on 2026-12-26: the waking screen recovers by itself when the API returns, other origins are refused, quiet streams get heartbeats, and the keep-alive Worker passes a dry run
 
 ## Phase 4: Self-repair
 

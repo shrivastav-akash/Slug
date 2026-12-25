@@ -35,6 +35,11 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
     next()
   })
   app.get('/health', (_req, res) => void res.json({ ok: true }))
+  // Called once a day by keepalive/, so that Supabase sees activity and doesn't pause the project.
+  app.get('/alive', async (_req, res) => {
+    await store.runningTurns()
+    res.json({ ok: true })
+  })
   app.use(express.json({ limit: '64kb' }))
 
   app.use(async (req, res, next) => {
