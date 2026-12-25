@@ -27,7 +27,7 @@ The browser talks to the API. The API is the only part that holds secrets. It ca
 | `write_files`, `edit_file` | `write_files` takes several files at once, to save requests. `edit_file` needs exactly one match; a miss returns the closest text |
 | `delete_file`, `rename_file` | Same path rules as writing |
 | `add_packages(names)` | npm registry names only: no URLs, flags or paths. Runs with `--ignore-scripts` |
-| `get_errors` | Type check, dev server log and browser errors |
+| `get_errors` | Type check plus a full build, because the type check misses CSS mistakes. Browser errors are added in phase 4 |
 
 - Tailwind's `@plugin` and `@config` are refused in written files, because they load JavaScript during a build.
 - **Writable paths are an allow-list:** `src/**`, `public/**` and `index.html`. Config files run as code during a build, so the agent can't write them.
@@ -101,7 +101,7 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 | F11 | Vite rejects the host, or hot reload fails | Set `allowedHosts` for the E2B domain; test the socket | 2a |
 | F12 | Other sandbox ports are exposed | `exposeLocalhostPorts: false`; only Vite listens publicly | 2a |
 | F13 | Bad package name, or a malicious package | Validate names, block install scripts, allow only the npm registry, keep secrets out | 2a |
-| F14 | Dev server crashes | Restart it, show the state, pass the log to the agent | 2a |
+| F14 | Dev server crashes | A loop inside the sandbox restarts it within a second or two | 2a |
 | F15 | Sandbox times out and is killed | `onTimeout: 'pause'`; extend during a turn or while the tab is visible | 2b |
 | F16 | Sandbox is lost, or won't resume | Try reboot, then rebuild from the last snapshot | 2b |
 | F17 | Snapshot upload fails | Retry; don't mark the turn finished or kill the sandbox until it's saved | 2b |
@@ -184,7 +184,5 @@ Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `
 - **Per-minute limit:** the free tier allows 250,000 input tokens a minute on Flash-Lite. Three long turns at once can reach it; they then wait and continue.
 - Free plans can change. Each was checked on 2026-12-25.
 - Not yet verified:
-  - hot reload through E2B
-  - 2 GiB being enough for Vite plus the type check
   - 512 MB being enough for the API
   - Cloudflare's free limits on scheduled Workers

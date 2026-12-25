@@ -82,7 +82,8 @@ export function localWorkspace(root: string): Workspace {
       return `Added ${names.join(', ')}.`
     },
     async errors(signal) {
-      const { code, output } = await run(root, 'npx', ['--no-install', 'tsc', '-b', '--pretty', 'false'], signal)
+      // The same command as a real build, because the type check alone misses CSS mistakes.
+      const { code, output } = await run(root, 'npm', ['run', 'build'], signal)
       return code === 0 ? '' : output
     },
   }

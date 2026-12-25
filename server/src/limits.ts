@@ -7,5 +7,6 @@ export const limits = {
   outputTokens: 16_000,
   promptTokens: 90_000,
   messageChars: 8_000,
+  sandboxIdleMs: 10 * 60_000,
 }
 export type Limits = typeof limits

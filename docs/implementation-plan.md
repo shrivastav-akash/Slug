@@ -49,13 +49,13 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 - Goal: the agent edits a sandbox, and a browser page shows the result.
 - Changes: E2B template, sandbox version of the tools, `add_packages`, dev server control, a bare test page.
 - Test checklist:
-  - [ ] F10: the preview loads in an iframe from another site
-  - [ ] F11: an edit appears without a full reload
-  - [ ] F12: a second server bound to localhost isn't reachable from outside
-  - [ ] F13: `--flag`, a git URL and a made-up package are refused; install scripts don't run; another website can't be reached from the sandbox
-  - [ ] F14: a killed dev server restarts
-  - [ ] Memory is recorded while Vite and the type check run together
-- Status: not started
+  - [x] F10: the preview loads in an iframe from another site
+  - [x] F11: an edit appears without a full reload
+  - [x] F12: a second server bound to localhost isn't reachable from outside
+  - [x] F13: `--flag`, a git URL and a made-up package are refused; install scripts don't run; another website can't be reached from the sandbox
+  - [x] F14: a killed dev server restarts
+  - [x] Memory is recorded while Vite and the type check run together
+- Status: done 2026-12-26. Re-run the checks with `node --env-file=../.env src/sandbox.check.ts` in `server/`. Lowest free memory was 1,487 of 1,982 MB. Hot reload kept the page's state in a real browser, inside a frame on another origin
 
 ## Phase 2b: Snapshots and sandbox lifecycle
 

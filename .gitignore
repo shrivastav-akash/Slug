@@ -8,3 +8,4 @@ dist/
 *.tsbuildinfo
 .wrangler/
 docs/
+.playwright-cli/

@@ -10,6 +10,11 @@ Entries dated 2026-12-25 were made by claude-opus-5-6, from your instruction to 
 - Why: simple to explain and to enforce in one database call. Token counts are still recorded for each request.
 - Made by: user (approved), claude-opus-5-6 (refund rules)
 
+### 2026-12-26 · The sandbox can reach only the npm registry
+- Decision: block all other outgoing traffic, start Vite from the template, and restart it with a shell loop.
+- Why: nothing in the sandbox needs the internet, because generated apps call out from the visitor's browser. A malicious package can't send anything away. The loop replaces a supervisor.
+- Made by: claude-opus-5-6
+
 ### 2026-12-26 · Local database for development
 - Context: the Supabase project in `.env` isn't reachable for schema changes from this machine.
 - Decision: develop phases 3a to 5 against a local Supabase started with its CLI. Apply the same migration files to the hosted project once access exists.
