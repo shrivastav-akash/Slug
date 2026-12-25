@@ -9,7 +9,7 @@ import { SlotsBusyError } from './sandbox.ts'
 import type { Project, Store, Turn, TurnStatus } from './store.ts'
 
 export type Phase = 'starting' | 'working' | 'checking' | 'saving'
-export type LiveState = { turnId: string; phase: Phase; message: string; entries: Entry[]; preview: string | null }
+export type LiveState = { turnId: string; phase: Phase; message: string; entries: Entry[]; preview: string | null; /** The model is busy and will be asked again. */ waiting: boolean }
 export type LiveEvent =
   /** Everything about the turn so far. Replaces what the page has, so nothing can be missed or repeated. */
   | { type: 'state'; state: LiveState }
@@ -114,7 +114,7 @@ export function createRunner({ store, boxes, model, limits, retryDelays }: { sto
       projectId,
       stop: new AbortController(),
       listeners: new Set(),
-      state: { turnId, phase: 'starting', message, entries: [], preview: null },
+      state: { turnId, phase: 'starting', message, entries: [], preview: null, waiting: false },
     }
     live.set(turnId, turn)
     return turn
@@ -159,13 +159,14 @@ export function createRunner({ store, boxes, model, limits, retryDelays }: { sto
         retryDelays,
         emit: (event) => {
           const last = state.entries.at(-1)
+          if (state.waiting && event.type !== 'retry') update(turn, { waiting: false })
           if (event.type === 'text') {
             if (last?.type === 'text') last.text += event.text
             else state.entries.push({ type: 'text', text: event.text })
             send(turn, { type: 'text', text: event.text })
           } else if (event.type === 'retry') {
             if (last?.type === 'text') state.entries.pop()
-            update(turn)
+            update(turn, { waiting: true })
           } else if (event.type === 'tool') {
             state.entries.push({ type: 'tool', name: event.name, paths: event.paths })
             update(turn)

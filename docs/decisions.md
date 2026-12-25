@@ -10,6 +10,11 @@ Entries dated 2026-12-25 were made by claude-opus-5-6, from your instruction to 
 - Why: simple to explain and to enforce in one database call. Token counts are still recorded for each request.
 - Made by: user (approved), claude-opus-5-6 (refund rules)
 
+### 2026-12-26 · No component library or router in the web app
+- Decision: write the few controls and the three-page routing directly, instead of adding shadcn/ui and a router.
+- Why: the design uses about six controls and restyles all of them. Fewer packages to update. Revisit if the app grows past a handful of pages.
+- Made by: claude-opus-5-6
+
 ### 2026-12-26 · Snapshots are named by a hash of their contents
 - Decision: pack files so that the same files always give the same archive, and use its SHA-256 as the file name.
 - Why: a turn that changed nothing needs no new version, and restoring an old version needs no new upload. Several versions can share one file, so pruning must check that no other version uses it.

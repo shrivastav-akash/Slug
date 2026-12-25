@@ -133,9 +133,9 @@ async function replyWithRetries(options: TurnOptions, steps: Step[], signal: Abo
   }
 }
 
-/** The files a tool request is about, for showing progress. The arguments are still unchecked here. */
+/** The files or packages a tool request is about, for showing progress. The arguments are still unchecked here. */
 export function paths(call: FunctionCall): string[] {
-  const { path, to, files } = call.arguments ?? {}
-  const all = Array.isArray(files) ? files.map((file) => file?.path) : [path ?? to]
+  const { path, to, files, names } = call.arguments ?? {}
+  const all = Array.isArray(files) ? files.map((file) => file?.path) : Array.isArray(names) ? names : [path ?? to]
   return all.filter((value) => typeof value === 'string')
 }

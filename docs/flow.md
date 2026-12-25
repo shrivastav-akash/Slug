@@ -15,6 +15,8 @@ The parts around it, in `server/src/`:
 - `store.ts`: every database and storage call. `boxes.ts` and `sandbox.ts`: E2B.
 - `codes.ts`: every error code and its message.
 
+In the web app, `web/src/`: `pages/Workspace.tsx` loads the project, and `lib/api.ts` `follow()` reads the live stream and reconnects. Every connection starts with the full state, which replaces what is on screen. `request()` waits for a sleeping API and refreshes an expired login.
+
 Path and package rules are in `paths.ts`. `server/src/cli.ts` runs a turn from a terminal; `evals/run.ts` runs the test prompts.
 
 ## A user sends a message

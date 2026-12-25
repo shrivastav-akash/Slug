@@ -97,12 +97,12 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 - Goal: the real interface, following [ui-ux-brief.md](ui-ux-brief.md).
 - Changes: `web/` project, sign-in, Projects, Workspace, all turn and preview states.
 - Test checklist:
-  - [ ] The full "Build an app" journey passes in a browser test
-  - [ ] F27: an expired login mid-stream recovers without losing the page
-  - [ ] F45: the free-tier notice shows beside the first prompt box
-  - [ ] Keyboard only: sign in, send, stop, open a version
-  - [ ] Works at 390 px and 1440 px wide
-- Status: not started
+  - [x] The full "Build an app" journey passes in a browser test
+  - [x] F27: an expired login mid-stream recovers without losing the page
+  - [x] F45: the free-tier notice shows beside the first prompt box
+  - [x] Keyboard only: sign in, send, stop, open a version
+  - [x] Works at 390 px and 1440 px wide
+- Status: done 2026-12-26, checked in a real browser with real builds. Not tested: the Google and GitHub sign-in screens, because the hosted Supabase project isn't connected yet. Browser tests put a local test user's session straight into the browser
 
 ## Phase 3d: Deploy Slug
 
@@ -133,7 +133,7 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 ## Phase 5: Versions
 
 - Goal: history and restore.
-- Changes: galley rail, restore, pruning.
+- Changes: restore, pruning, rename a project.
 - Test checklist:
   - [ ] F35: restoring version 2 after version 5 creates version 6 with exactly version 2's files, and chat continues correctly
   - [ ] Restoring across a package change leaves a working preview
@@ -144,7 +144,7 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 ## Phase 6a: Publish
 
 - Goal: a public link for each app.
-- Changes: build, upload, update, unpublish, name checks.
+- Changes: build, upload, update, unpublish, name checks, delete a project.
 - Test checklist:
   - [ ] F37: a failing build leaves the live app unchanged
   - [ ] F38: taken, reserved, uppercase and overlong names are handled

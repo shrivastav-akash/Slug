@@ -4,9 +4,9 @@
 
 _Rewrite this section each time. Last updated: 2026-12-26 · claude-opus-5-6_
 
-- **Working on:** phase 3c, the web app.
-- **Done:** 1a, 1b, 2a, 2b, 3a and 3b. The API builds real apps from start to finish on this machine.
-- **Run it locally:** start Docker, run `npx supabase start`, then `npm run dev` in `server/`. `.env.local` holds the local database settings and overrides `.env`.
+- **Working on:** phase 3d, deployment files.
+- **Done:** 1a to 3c. Slug builds real apps in the browser on this machine.
+- **Run it locally:** start Docker, run `npx supabase start`, then `npm run dev` in both `server/` and `web/`, and open http://localhost:5173. `.env.local` holds the local database settings and overrides `.env`.
 - **Tests:** in `server/`, `npm test` (no services), `npm run test:api` (local database), and the `*.check.ts` files (real E2B and Gemini, run by hand).
 - After changing `template/`, run `node --env-file=../.env src/build-template.ts` in `server/`.
 - **How to work:** build every phase in order without stopping, update docs, then one commit and tag per phase. Push only when the user says so.

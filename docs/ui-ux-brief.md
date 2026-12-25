@@ -38,7 +38,7 @@ A narrow vertical rail holds every version as a solid bar, like stacked lines of
 - **Typography:** Archivo for everything, using its wide style for large headings and normal width for the interface. IBM Plex Mono for code, file paths and version numbers. Both are self-hosted.
 - **Density and spacing:** 4 px grid. Compact workspace, roomy landing page. Corners at most 3 px, borders instead of shadows.
 - **Light / dark mode:** light only in v1.
-- **Components:** shadcn/ui, restyled with these tokens.
+- **Components:** Slug's own, in `web/src/parts/`. shadcn/ui was planned, but the few controls needed were smaller to write than to restyle.
 - **Motion:** 120 to 200 ms, and none when the user prefers reduced motion.
 
 ## Key screens

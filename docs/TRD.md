@@ -7,7 +7,7 @@ This doc is the single source for **limits** and **failure modes**. Other docs l
 ## Tech stack
 | Layer | Choice | Cost | Why | Alternatives considered |
 |---|---|---|---|---|
-| Web app | React, Vite, TypeScript, Tailwind, shadcn/ui on Cloudflare Pages | $0 | Same stack Slug generates; stays up when the API sleeps | Serving it from Render (landing page would sleep too) |
+| Web app | React, Vite, TypeScript, Tailwind on Cloudflare Pages | $0 | Same stack Slug generates; stays up when the API sleeps | Serving it from Render (landing page would sleep too) |
 | API | Node, Express, TypeScript on Render free | $0 | Your strength; allows long requests | Workers (poor fit for long agent turns), a paid server |
 | Database, auth, files | Supabase free (Postgres, Auth, Storage) | $0 | One service for three needs | MongoDB plus separate auth and storage |
 | Model | Gemini 3.5 Flash-Lite with medium thinking, set by `BUILD_MODEL` and `BUILD_THINKING` | $0 on the free tier | Built 10 of 10 test prompts, at about 1 second per reply | Gemini Helium (free, but 20 requests a day), Gemini Neon (paid only), Claude (no free tier) |

@@ -1,0 +1,47 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-600.css';
+@import 'tailwindcss';
+
+/* Colours, type and shape from docs/ui-ux-brief.md */
+@theme {
+  --color-*: initial;
+  --color-bench: #e3e7e8;
+  --color-proof: #fbfcfb;
+  --color-ink: #15191d;
+  --color-lead: #515a62;
+  --color-rule: #b4bcc0;
+  --color-layout: #9ed7ea;
+  --color-correction: #a8231b;
+  --color-passed: #1c6342;
+  --font-sans: 'Archivo Variable', sans-serif;
+  --font-mono: 'IBM Plex Mono', monospace;
+  --radius-*: initial;
+  --radius-type: 2px;
+  --animate-cast: cast 420ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  --animate-rise: rise 180ms ease-out both;
+
+  /* A new version slides into the galley like a line of type into its tray. */
+  @keyframes cast {
+    from { transform: translateX(110%); }
+    70% { transform: translateX(-4%); }
+    to { transform: none; }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(4px); }
+  }
+}
+
+@layer base {
+  html { background: var(--color-bench); color: var(--color-ink); }
+  body { font-size: 15px; line-height: 1.5; }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+  button:not(:disabled) { cursor: pointer; }
+  ::selection { background: var(--color-layout); }
+  dialog::backdrop { background: rgb(21 25 29 / 0.45); }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation: none !important; transition: none !important; }
+  }
+}
+
+@utility wide { font-stretch: 125%; }
