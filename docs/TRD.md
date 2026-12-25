@@ -103,7 +103,7 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 | F13 | Bad package name, or a malicious package | Validate names, block install scripts, allow only the npm registry, keep secrets out | 2a |
 | F14 | Dev server crashes | A loop inside the sandbox restarts it within a second or two | 2a |
 | F15 | Sandbox times out and is killed | `onTimeout: 'pause'`; extend during a turn or while the tab is visible | 2b |
-| F16 | Sandbox is lost, or won't resume | Try reboot, then rebuild from the last snapshot | 2b |
+| F16 | Sandbox is lost, or won't resume | Rebuild from the last snapshot | 2b |
 | F17 | Snapshot upload fails | Retry; don't mark the turn finished or kill the sandbox until it's saved | 2b |
 | F18 | Every sandbox slot is busy | "Slug is busy" message with retry; no charge | 2b |
 | F19 | Sandbox reaches the 1-hour cap mid-turn | Pause and resume before the turn starts | 2b |

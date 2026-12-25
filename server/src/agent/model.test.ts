@@ -79,6 +79,9 @@ for (const [name, answer, kind] of [
   ['rate limit', { status: 429, body: { error: { code: 'rate_limit_exceeded', message: 'x' } } }, 'busy'],
   ['overload', { status: 503, body: { error: { code: 'service_unavailable', message: 'x' } } }, 'busy'],
   ['daily quota', { status: 429, body: { error: { code: 'quota_exceeded', message: 'x' } } }, 'quota'],
+  // Copied from a real response on 2026-12-26.
+  ['daily quota, as really sent', { status: 429, body: { error: { message: 'Rate limit exceeded for model gemini-helium (limit: 20 requests per day on Free Tier). Please retry in 12h56m58s or upgrade your tier at https://aistudio.google.com/rate-limit.', code: 'too_many_requests' } } }, 'quota'],
+  ['per-minute limit, as really sent', { status: 429, body: { error: { message: 'Rate limit exceeded for model gemini-3.5-flash-lite (limit: 250000 input tokens per minute on Free Tier). Please retry in 55s or upgrade your tier at https://aistudio.google.com/rate-limit.', code: 'too_many_requests' } } }, 'busy'],
   ['daily quota, older body', { status: 429, body: { error: { code: 429, details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } } }, 'quota'],
   ['bad key', { status: 403, body: { error: { code: 'permission_denied', message: 'x' } } }, 'invalid'],
   ['safety', { status: 400, body: { error: { code: 'safety', message: 'x' } } }, 'blocked'],

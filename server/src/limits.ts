@@ -7,6 +7,11 @@ export const limits = {
   outputTokens: 16_000,
   promptTokens: 90_000,
   messageChars: 8_000,
+  /** A sandbox pauses after this long with no turn and no visible preview. */
   sandboxIdleMs: 10 * 60_000,
+  /** E2B stops a sandbox after 1 hour without a pause, so an older one is paused and resumed before a turn. */
+  sandboxCycleMs: 45 * 60_000,
+  runningSandboxes: 8,
+  snapshotBytes: 10 * 1024 * 1024,
 }
 export type Limits = typeof limits

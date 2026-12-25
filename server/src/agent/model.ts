@@ -47,8 +47,8 @@ export function classify(status: number | undefined, body: unknown): ModelErrorK
   const error = (body as { error?: unknown } | undefined)?.error ?? body
   const code = String((error as { code?: unknown } | undefined)?.code ?? '').toLowerCase()
   if (code === 'quota_exceeded') return 'quota'
-  // Older-style bodies carry the daily limit only as a quota name, such as "...PerDayPerProject...".
-  if (status === 429 && /per_?day/i.test(JSON.stringify(body ?? ''))) return 'quota'
+  // In practice Google sends a used-up daily quota as "too_many_requests", and only the text says "per day".
+  if (status === 429 && /per[ _]?day/i.test(JSON.stringify(body ?? ''))) return 'quota'
   if (BLOCKED.has(code)) return 'blocked'
   if (GARBLED.has(code)) return 'busy'
   if (status === undefined || status === 408 || status === 429 || status >= 500) return 'busy'

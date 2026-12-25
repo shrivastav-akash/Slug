@@ -10,6 +10,17 @@ Entries dated 2026-12-25 were made by claude-opus-5-6, from your instruction to 
 - Why: simple to explain and to enforce in one database call. Token counts are still recorded for each request.
 - Made by: user (approved), claude-opus-5-6 (refund rules)
 
+### 2026-12-26 · Snapshots are named by a hash of their contents
+- Decision: pack files so that the same files always give the same archive, and use its SHA-256 as the file name.
+- Why: a turn that changed nothing needs no new version, and restoring an old version needs no new upload. Several versions can share one file, so pruning must check that no other version uses it.
+- Made by: claude-opus-5-6
+
+### 2026-12-26 · Flash-Lite, not Helium
+- Context: Helium's free tier allows 20 requests a day, and one prompt needs about 10 to 16. It was also overloaded for much of the day.
+- Decision: use `gemini-3.5-flash-lite` with medium thinking.
+- Why: it is the only free model with enough requests. It answers in about a second. Revisit if Google raises Helium's free limit.
+- Made by: claude-opus-5-6, provisional until all ten test prompts are scored
+
 ### 2026-12-26 · The sandbox can reach only the npm registry
 - Decision: block all other outgoing traffic, start Vite from the template, and restart it with a shell loop.
 - Why: nothing in the sandbox needs the internet, because generated apps call out from the visitor's browser. A malicious package can't send anything away. The loop replaces a supervisor.

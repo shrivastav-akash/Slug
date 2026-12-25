@@ -1,5 +1,6 @@
 // The E2B sandbox: a disposable Linux machine that holds one project and serves its live preview.
-import { CommandExitError, FileNotFoundError, Sandbox } from 'e2b'
+import { createHash } from 'node:crypto'
+import { CommandExitError, FileNotFoundError, GuestUnresponsiveError, Sandbox, SandboxNotFoundError } from 'e2b'
 import { ToolError } from './agent/paths.ts'
 import type { Workspace } from './agent/workspace.ts'
 import { limits } from './limits.ts'
@@ -7,9 +8,23 @@ import { limits } from './limits.ts'
 export const TEMPLATE = 'slug-app'
 export const APP = '/home/user/app'
 export const LOG = '/tmp/vite.log'
+/** Slug's own files. Not /tmp, where Linux refuses to rewrite a file that another user created. */
+const WORK = '/home/user/.slug'
 const PORT = 5173
+/** Vite's restart loop brings it straight back. The brackets stop the pattern matching this command itself. */
+export const STOP_VITE = "pkill -f 'node.*[v]ite' || true"
 
-export function createSandbox(): Promise<Sandbox> {
+/** Every sandbox slot is taken. Nothing was started, so nothing is charged. */
+export class SlotsBusyError extends Error {}
+
+async function requireSlot(max: number) {
+  // shortcut: two starts at the same instant could both pass, which E2B's own limit of 10 leaves room for.
+  const running = await Sandbox.list({ query: { state: ['running'] } }).nextItems()
+  if (running.length >= max) throw new SlotsBusyError('Every sandbox slot is busy')
+}
+
+export async function createSandbox(maxRunning = limits.runningSandboxes): Promise<Sandbox> {
+  await requireSlot(maxRunning)
   return Sandbox.create(TEMPLATE, {
     timeoutMs: limits.sandboxIdleMs,
     lifecycle: { onTimeout: 'pause' }, // the default is to delete everything
@@ -20,6 +35,60 @@ export function createSandbox(): Promise<Sandbox> {
       denyOut: ({ allTraffic }) => [allTraffic],
     },
   })
+}
+
+/** Resumes a sandbox if needed. Returns null when it's gone or broken, so the caller can rebuild it. */
+export async function connectSandbox(id: string, maxRunning = limits.runningSandboxes): Promise<Sandbox | null> {
+  try {
+    const { state } = await Sandbox.getInfo(id)
+    if (state !== 'running') await requireSlot(maxRunning)
+    return await Sandbox.connect(id, { timeoutMs: limits.sandboxIdleMs })
+  } catch (error) {
+    if (error instanceof SandboxNotFoundError) return null
+    if (error instanceof GuestUnresponsiveError) {
+      await Sandbox.kill(id)
+      return null
+    }
+    throw error
+  }
+}
+
+/** Resets E2B's 1-hour clock when a turn might otherwise run into it. */
+export async function cycleIfOld(sandbox: Sandbox, maxAgeMs = limits.sandboxCycleMs): Promise<Sandbox> {
+  const { startedAt } = await sandbox.getInfo()
+  if (Date.now() - startedAt.getTime() < maxAgeMs) return sandbox
+  await sandbox.pause()
+  return Sandbox.connect(sandbox.sandboxId, { timeoutMs: limits.sandboxIdleMs })
+}
+
+export type Snapshot = { hash: string; bytes: Uint8Array }
+
+/** Packs the source files. The same files always give the same hash, so an unchanged project is easy to spot. */
+export async function packFiles(sandbox: Sandbox): Promise<Snapshot> {
+  const { code, output } = await exec(
+    sandbox,
+    `mkdir -p ${WORK} && tar --exclude=./node_modules --exclude=./dist --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . | gzip -n > ${WORK}/snapshot.tar.gz && stat -c %s ${WORK}/snapshot.tar.gz`,
+  )
+  if (code !== 0) throw new Error(`Could not pack the project: ${output}`)
+  if (Number(output) > limits.snapshotBytes) throw new Error('The project is too large to save')
+  const bytes = await sandbox.files.read(`${WORK}/snapshot.tar.gz`, { format: 'bytes' })
+  return { hash: createHash('sha256').update(bytes).digest('hex'), bytes }
+}
+
+/** Replaces the whole project with a snapshot, so files added since then don't linger. */
+export async function unpackFiles(sandbox: Sandbox, bytes: Uint8Array) {
+  await sandbox.files.write(`${WORK}/restore.tar.gz`, new Blob([bytes as Uint8Array<ArrayBuffer>]))
+  const { code, output } = await exec(
+    sandbox,
+    `set -e
+    rm -rf ${WORK}/restore && mkdir ${WORK}/restore && tar -xzmf ${WORK}/restore.tar.gz -C ${WORK}/restore
+    cmp -s package-lock.json ${WORK}/restore/package-lock.json && same=1 || same=0
+    find . -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +
+    cp -a ${WORK}/restore/. .
+    if [ $same = 0 ]; then npm ci --ignore-scripts --no-audit --no-fund; ${STOP_VITE}; fi`,
+    { timeoutMs: 180_000 },
+  )
+  if (code !== 0) throw new Error(`Could not restore the project: ${output.slice(-2_000)}`)
 }
 
 export const previewUrl = (sandbox: Sandbox) => `https://${sandbox.getHost(PORT)}`

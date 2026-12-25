@@ -36,6 +36,10 @@ export type TurnOptions = {
   retryDelays?: number[]
 }
 
+// Small models drift from the system prompt, and follow what they read last.
+// Without this, "Build a todo app" came back with a kanban board, a calendar and a focus timer.
+const REMINDER = '[Slug] Build only what this message asks for, in as few files and replies as you can. Put several files in each write_files call.'
+
 /** Midnight in California, when Gemini's free quota resets, in the user's own terms. */
 export function quotaResetsAt(now = new Date()): Date {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(now)
@@ -61,7 +65,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     await conversation.append(added)
     steps.push(...added)
   }
-  await save([...unansweredCalls(steps), { type: 'user_input', content: [{ type: 'text', text: options.message }] }])
+  await save([...unansweredCalls(steps), { type: 'user_input', content: [{ type: 'text', text: `${options.message}\n\n${REMINDER}` }] }])
 
   // About four characters per token. Replaced by the real number after the first reply.
   let promptTokens = JSON.stringify(steps).length / 4

@@ -62,12 +62,12 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 - Goal: no finished work is lost when a sandbox goes away.
 - Changes: `.tar.gz` snapshots in Supabase Storage, pause, resume, rebuild, slot limit.
 - Test checklist:
-  - [ ] F15: an idle sandbox pauses, then resumes with its files
-  - [ ] F16: a killed sandbox is rebuilt and the preview works
+  - [x] F15: an idle sandbox pauses, then resumes with its files
+  - [x] F16: a killed sandbox is rebuilt and the preview works
   - [ ] F17: with uploads forced to fail, the turn isn't marked finished
-  - [ ] F18: with the limit set to 1, a second project gets the busy message
-  - [ ] F19: a sandbox past the cycle age is paused and resumed before a turn
-- Status: not started
+  - [x] F18: with the limit set to 1, a second project gets the busy message
+  - [x] F19: a sandbox past the cycle age is paused and resumed before a turn
+- Status: done 2026-12-26 except F17, which needs the turn runner and is checked in 3b. Re-run with `node --env-file=../.env src/lifecycle.check.ts` in `server/`. A paused sandbox resumes in about 2 seconds
 
 ## Phase 3a: Database, login and access
 

@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { FunctionCall } from './agent/model.ts'
 import { call } from './agent/testing.ts'
 import { runTool } from './agent/tools.ts'
-import { createSandbox, exec, LOG, previewUrl, sandboxWorkspace } from './sandbox.ts'
+import { createSandbox, exec, LOG, previewUrl, sandboxWorkspace, STOP_VITE } from './sandbox.ts'
 
 const started = Date.now()
 const sandbox = await createSandbox()
@@ -87,7 +87,7 @@ try {
     return `(lowest free: ${low} of ${total} MB)`
   })
   await check('F14: a killed preview server comes back', async () => {
-    await exec(sandbox, "pkill -f 'node.*vite' || true")
+    await exec(sandbox, STOP_VITE)
     for (let i = 0; i < 30; i++) {
       await sleep(500)
       if ((await fetch(url)).status === 200) return `(after ${(i + 1) / 2} s; log: ${(await exec(sandbox, `grep -c restarting ${LOG}`)).output.trim()} restart)`
