@@ -9,6 +9,12 @@ _Last updated: 2026-12-26 · claude-opus-5-6 · names are added as each part is 
 3. The steps are saved, then `runTool()` in `tools.ts` checks and runs each request through a `Workspace`.
 4. It repeats until there are no tool requests, or a cap ends the turn.
 
+The parts around it, in `server/src/`:
+- `app.ts`: routes, login and ownership checks. It calls `store.startTurn()`, then `runner.startChat()` and replies at once.
+- `runner.ts`: `runChat()` opens the sandbox, runs the turn, checks, saves a version and always calls `finish()`. `openBox()` connects to a sandbox or rebuilds it. `recover()` settles turns left by a crash.
+- `store.ts`: every database and storage call. `boxes.ts` and `sandbox.ts`: E2B.
+- `codes.ts`: every error code and its message.
+
 Path and package rules are in `paths.ts`. `server/src/cli.ts` runs a turn from a terminal; `evals/run.ts` runs the test prompts.
 
 ## A user sends a message

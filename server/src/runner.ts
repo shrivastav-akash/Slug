@@ -1,0 +1,240 @@
+// Runs turns in the background, so a closed tab or a lost connection never stops the work.
+import type { Model, Usage } from './agent/model.ts'
+import { runTurn } from './agent/turn.ts'
+import type { Box, Boxes } from './boxes.ts'
+import type { Code } from './codes.ts'
+import type { Entry } from './describe.ts'
+import type { Limits } from './limits.ts'
+import { SlotsBusyError } from './sandbox.ts'
+import type { Project, Store, Turn, TurnStatus } from './store.ts'
+
+export type Phase = 'starting' | 'working' | 'checking' | 'saving'
+export type LiveState = { turnId: string; phase: Phase; message: string; entries: Entry[]; preview: string | null }
+export type LiveEvent =
+  /** Everything about the turn so far. Replaces what the page has, so nothing can be missed or repeated. */
+  | { type: 'state'; state: LiveState }
+  | { type: 'text'; text: string }
+  | { type: 'end'; status: TurnStatus; code: Code | null }
+
+type Live = { state: LiveState; projectId: string; stop: AbortController; listeners: Set<(event: LiveEvent) => void> }
+type Outcome = { status: TurnStatus; code: Code | null; refund: boolean }
+
+export type Runner = ReturnType<typeof createRunner>
+
+export function createRunner({ store, boxes, model, limits, retryDelays }: { store: Store; boxes: Boxes; model: Model; limits: Limits; retryDelays?: number[] }) {
+  const live = new Map<string, Live>()
+  const locks = new Map<string, Promise<unknown>>()
+
+  /** One at a time per project, so two tabs opening a project can't build two sandboxes. */
+  function locked<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+    const next = (locks.get(projectId) ?? Promise.resolve()).then(work, work)
+    const settled = next.catch(() => {}).then(() => { if (locks.get(projectId) === settled) locks.delete(projectId) })
+    locks.set(projectId, settled)
+    return next
+  }
+
+  async function retry<T>(work: () => Promise<T>, waits = [500, 2_000]): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await work()
+      } catch (error) {
+        if (waits[attempt] === undefined) throw error
+        await new Promise((resolve) => setTimeout(resolve, waits[attempt]))
+      }
+    }
+  }
+
+  /** Saves the files as a new version, unless nothing has changed since the current one. */
+  async function saveVersion(projectId: string, box: Box, version: { turn: string | null; label: string; passed: boolean }) {
+    const { hash, bytes } = await retry(() => box.pack())
+    const path = `${projectId}/${hash}.tar.gz`
+    const project = await store.project(projectId)
+    const current = (await store.versions(projectId)).find(({ id }) => id === project?.current_version_id)
+    if (current?.snapshot_path === path) return
+    await retry(() => store.saveSnapshot(path, bytes))
+    await retry(() => store.addVersion({ project: projectId, path, size: bytes.length, ...version }))
+  }
+
+  /**
+   * Connects to the project's sandbox, or builds a new one from the current version.
+   * The sandbox is only recorded once its files are in place. Otherwise a failed restore would leave a blank
+   * starter app that the next turn saves over the user's work.
+   */
+  function openBox(projectId: string, fresh: boolean): Promise<{ box: Box; rebuilt: boolean }> {
+    return locked(projectId, async () => {
+      const project = await store.project(projectId)
+      if (!project) throw new Error('The project was deleted')
+      const existing = project.sandbox_id ? await boxes.connect(project.sandbox_id, fresh) : null
+      if (existing) {
+        await recoverFiles(project, existing)
+        return { box: existing, rebuilt: false }
+      }
+      const box = await boxes.create()
+      try {
+        const current = (await store.versions(projectId)).find(({ id }) => id === project.current_version_id)
+        if (current) await box.unpack(await retry(() => store.loadSnapshot(current.snapshot_path)))
+        await store.setSandbox(projectId, box.id)
+      } catch (error) {
+        await boxes.kill(box.id).catch(() => {})
+        throw error
+      }
+      return { box, rebuilt: true }
+    })
+  }
+
+  const lastEnded = (turns: Turn[]) => turns.findLast((turn) => turn.status !== 'running')
+
+  /** If the last turn ended without saving, its files exist only in the sandbox. Save them now. */
+  async function recoverFiles(project: Project, box: Box) {
+    const last = lastEnded(await store.turns(project.id))
+    if (!last || (last.status !== 'interrupted' && last.error_code !== 'save_failed')) return
+    if ((await store.versions(project.id)).some((version) => version.turn_id === last.id)) return
+    await saveVersion(project.id, box, { turn: last.id, label: 'Recovered work', passed: false })
+  }
+
+  /** Things that happened to the files since the model last saw them. */
+  function notesFor(turns: Turn[], rebuilt: boolean): string[] {
+    const lastChat = turns.findLastIndex((turn) => turn.kind === 'chat' && turn.status !== 'running')
+    const notes: string[] = []
+    if (turns.slice(lastChat + 1).some((turn) => turn.kind === 'restore' && turn.status === 'done')) {
+      notes.push('[Slug] The user restored an earlier version since your last reply, so the files differ from this conversation. Read files before changing them.')
+    }
+    if (turns[lastChat]?.status === 'interrupted') {
+      notes.push(
+        rebuilt
+          ? '[Slug] Your last turn was interrupted and its file changes were lost. The project is back at the last saved version. Read files before changing them.'
+          : '[Slug] Your last turn was interrupted, so its changes may be incomplete. Check them before continuing.',
+      )
+    }
+    return notes
+  }
+
+  function begin(turnId: string, projectId: string, message: string): Live {
+    const turn: Live = {
+      projectId,
+      stop: new AbortController(),
+      listeners: new Set(),
+      state: { turnId, phase: 'starting', message, entries: [], preview: null },
+    }
+    live.set(turnId, turn)
+    return turn
+  }
+  const send = (turn: Live, event: LiveEvent) => turn.listeners.forEach((listener) => listener(event))
+  const update = (turn: Live, change: Partial<LiveState> = {}) => {
+    Object.assign(turn.state, change)
+    send(turn, { type: 'state', state: turn.state })
+  }
+
+  async function finish(turn: Live, { status, code, refund }: Outcome) {
+    const { turnId } = turn.state
+    try {
+      await retry(() => store.finishTurn(turnId, status, code, refund))
+    } catch (error) {
+      // The turn stays "running" in the database, and is settled when the API next starts.
+      console.error(`Turn ${turnId} could not be finished`, error)
+    }
+    live.delete(turnId)
+    send(turn, { type: 'end', status, code })
+  }
+
+  async function runChat(project: Project, turn: Live) {
+    const { state, stop } = turn
+    let outcome: Outcome = { status: 'failed', code: 'internal', refund: true }
+    let opened: Box | undefined
+    let keepAwake: NodeJS.Timeout | undefined
+    try {
+      const { box, rebuilt } = await openBox(project.id, true)
+      opened = box
+      keepAwake = setInterval(() => void box.extend().catch(() => {}), limits.sandboxIdleMs / 4)
+      update(turn, { phase: 'working', preview: box.url })
+
+      const result = await runTurn({
+        model,
+        workspace: box.workspace,
+        conversation: store.conversation(project.id, state.turnId),
+        limits,
+        message: state.message,
+        notes: notesFor(await store.turns(project.id), rebuilt),
+        signal: stop.signal,
+        retryDelays,
+        emit: (event) => {
+          const last = state.entries.at(-1)
+          if (event.type === 'text') {
+            if (last?.type === 'text') last.text += event.text
+            else state.entries.push({ type: 'text', text: event.text })
+            send(turn, { type: 'text', text: event.text })
+          } else if (event.type === 'retry') {
+            if (last?.type === 'text') state.entries.pop()
+            update(turn)
+          } else if (event.type === 'tool') {
+            state.entries.push({ type: 'tool', name: event.name, paths: event.paths })
+            update(turn)
+          } else {
+            saveUsage(project.user_id, state.turnId, event.usage)
+          }
+        },
+      })
+      outcome = { status: result.status, code: result.code ?? null, refund: result.status === 'failed' || !result.replied }
+
+      update(turn, { phase: 'checking' })
+      // Not tied to Stop: a stopped turn still gets an honest "has errors" mark.
+      const errors = await box.workspace.errors(AbortSignal.timeout(90_000)).catch(() => 'The check could not run')
+      update(turn, { phase: 'saving' })
+      await saveVersion(project.id, box, { turn: state.turnId, label: state.message.slice(0, 80), passed: !errors })
+    } catch (error) {
+      if (error instanceof SlotsBusyError) outcome = { status: 'failed', code: 'slots', refund: true }
+      else {
+        console.error(`Turn ${state.turnId} failed`, error)
+        // Once the sandbox is open its files are still there, and recoverFiles() saves them next time.
+        outcome = { status: 'failed', code: opened ? 'save_failed' : 'internal', refund: true }
+      }
+    } finally {
+      clearInterval(keepAwake)
+      await finish(turn, outcome)
+    }
+  }
+
+  const saveUsage = (userId: string, turnId: string, usage: Usage) =>
+    void store.addUsage(userId, turnId, model.name, usage).catch((error) => console.error('Usage was not recorded', error))
+
+  return {
+    /** Starts a chat turn that start_turn has already allowed. Returns at once; the work goes on. */
+    startChat(project: Project, turnId: string, message: string) {
+      void runChat(project, begin(turnId, project.id, message))
+    },
+
+    /** Returns false if the turn isn't running here. */
+    stop(turnId: string): boolean {
+      const turn = live.get(turnId)
+      turn?.stop.abort()
+      return Boolean(turn)
+    },
+
+    /** Sends the whole state now, then every change. Returns null if the turn isn't running here. */
+    watch(turnId: string, listener: (event: LiveEvent) => void): (() => void) | null {
+      const turn = live.get(turnId)
+      if (!turn) return null
+      listener({ type: 'state', state: turn.state })
+      turn.listeners.add(listener)
+      return () => turn.listeners.delete(listener)
+    },
+
+    async openPreview(projectId: string): Promise<string> {
+      return (await openBox(projectId, false)).box.url
+    },
+
+    /** Keeps a visible preview awake. Returns false if it has already paused. */
+    async keepPreview(project: Project): Promise<boolean> {
+      if (!project.sandbox_id || !(await boxes.running(project.sandbox_id))) return false
+      await (await boxes.connect(project.sandbox_id, false))?.extend()
+      return true
+    },
+
+    /** At startup, nothing can really be running, so settle whatever the last process left behind. */
+    async recover() {
+      const turns = await store.runningTurns()
+      for (const turn of turns) await store.finishTurn(turn.id, 'interrupted', 'interrupted', true)
+      return turns.length
+    },
+  }
+}

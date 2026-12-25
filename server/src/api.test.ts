@@ -1,0 +1,368 @@
+// The API against a real local Supabase, with a scripted model and in-memory sandboxes.
+// Start it first with `npx supabase start`, then run `npm run test:api`.
+import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
+import { after, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { createClient } from '@supabase/supabase-js'
+import { type Model, ModelError, type Reply, type ReplyRequest } from './agent/model.ts'
+import { call, memoryWorkspace, reply, say } from './agent/testing.ts'
+import { createApp } from './app.ts'
+import type { Box, Boxes } from './boxes.ts'
+import { limits as realLimits } from './limits.ts'
+import { createRunner, type LiveEvent } from './runner.ts'
+import { SlotsBusyError } from './sandbox.ts'
+import { createStore, type Store } from './store.ts'
+
+const { SUPABASE_URL: url = '', SUPABASE_SECRET_KEY: secret = '', VITE_SUPABASE_PUBLISHABLE_KEY: publishable = '' } = process.env
+assert.match(url, /127\.0\.0\.1|localhost/, 'These tests create and delete users, so they only run against a local database')
+const admin = createClient(url, secret, { auth: { persistSession: false } })
+const limits = { ...realLimits, promptsPerDay: 100_000, turnsAtOnce: 100_000 }
+const users: string[] = []
+const servers: { close: () => void }[] = []
+after(async () => {
+  servers.forEach((server) => server.close())
+  for (const id of users) await admin.auth.admin.deleteUser(id)
+})
+
+async function user(prompts = 5) {
+  const email = `${randomUUID()}@example.com`
+  const { data } = await admin.auth.admin.createUser({ email, password: 'local-test-1', email_confirm: true })
+  const id = data.user!.id
+  users.push(id)
+  await admin.from('profiles').insert({ user_id: id, prompts_left: prompts })
+  const browser = createClient(url, publishable, { auth: { persistSession: false } })
+  const { data: session } = await browser.auth.signInWithPassword({ email, password: 'local-test-1' })
+  return { id, token: session.session!.access_token, browser, left: async () => (await admin.from('profiles').select('prompts_left').eq('user_id', id).single()).data!.prompts_left }
+}
+
+/** Sandboxes as plain objects. A snapshot is the files as JSON. */
+function memoryBoxes() {
+  const all = new Map<string, Record<string, string>>()
+  const box = (id: string): Box => {
+    const files = all.get(id)!
+    return {
+      id, url: `https://${id}.test`, workspace: memoryWorkspace(files), extend: async () => {},
+      async pack() {
+        const bytes = new TextEncoder().encode(JSON.stringify(Object.entries(files).sort()))
+        return { bytes, hash: createHash('sha256').update(bytes).digest('hex') }
+      },
+      async unpack(bytes) {
+        for (const key of Object.keys(files)) delete files[key]
+        Object.assign(files, Object.fromEntries(JSON.parse(new TextDecoder().decode(bytes))))
+      },
+    }
+  }
+  const boxes: Boxes = {
+    async create() { const id = randomUUID(); all.set(id, { 'src/App.tsx': 'starter' }); return box(id) },
+    connect: async (id) => (all.has(id) ? box(id) : null),
+    running: async (id) => all.has(id),
+    kill: async (id) => void all.delete(id),
+  }
+  return { boxes, all }
+}
+
+type Script = (request: ReplyRequest, n: number) => Reply | Promise<Reply>
+async function api(script: Script, change: { store?: Partial<Store>; boxes?: Partial<Boxes>; limits?: Partial<typeof limits> } = {}) {
+  const store = { ...createStore(url, secret), ...change.store }
+  const memory = memoryBoxes()
+  let n = 0
+  const model: Model = { name: 'fake', reply: async (request) => script(request, n++) }
+  const settings = { ...limits, ...change.limits }
+  const runner = createRunner({ store, boxes: { ...memory.boxes, ...change.boxes }, model, limits: settings, retryDelays: [1] })
+  const server = createApp({ store, runner, limits: settings, webOrigin: 'http://web.test', heartbeatMs: 30 }).listen(0)
+  await once(server, 'listening')
+  servers.push({ close: () => { server.closeAllConnections(); server.close() } })
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const request = (token: string, method: string, path: string, body?: object, signal?: AbortSignal) =>
+    fetch(base + path, { method, signal, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+  const json = async (token: string, method: string, path: string, body?: object) => {
+    const response = await request(token, method, path, body)
+    const content = await response.text()
+    return { status: response.status, body: content ? JSON.parse(content.startsWith('{') || content.startsWith('[') ? content : 'null') : null }
+  }
+  /** Follows a turn's stream until `until` says so, or it ends. */
+  async function follow(token: string, turn: string, until: (event: LiveEvent) => boolean = () => false) {
+    const cancel = new AbortController()
+    const response = await request(token, 'GET', `/turns/${turn}/stream`, undefined, cancel.signal)
+    const events: LiveEvent[] = []
+    let buffer = ''
+    for await (const chunk of response.body!.pipeThrough(new TextDecoderStream())) {
+      buffer += chunk
+      const parts = buffer.split('\n\n')
+      buffer = parts.pop()!
+      for (const part of parts) if (part.startsWith('data: ')) events.push(JSON.parse(part.slice(6)))
+      if (events.some((event) => event.type === 'end')) break
+      if (events.some(until)) { cancel.abort(); break }
+    }
+    return events
+  }
+  const settled = async (token: string, project: string) => {
+    for (let i = 0; i < 200; i++) {
+      const { body } = await json(token, 'GET', `/projects/${project}`)
+      if (!body.turns.some((turn: any) => turn.status === 'running')) return body
+      await sleep(25)
+    }
+    throw new Error('The turn never ended')
+  }
+  return { store, runner, memory, base, request, json, follow, settled }
+}
+const write = (content: string) => reply(call('write_files', { files: [{ path: 'src/App.tsx', content }] }))
+const twoStep: Script = (_, n) => (n % 2 === 0 ? write(`v${n}`) : reply(say('Done.')))
+
+test('a build creates a project, a version and a readable chat', async () => {
+  const me = await user()
+  const t = await api(twoStep)
+  const created = await t.json(me.token, 'POST', '/projects', { message: 'Build a thing\nwith details' })
+  assert.equal(created.status, 201)
+  const project = await t.settled(me.token, created.body.project_id)
+  assert.equal(project.name, 'Build a thing')
+  assert.equal(project.turns[0].message, 'Build a thing\nwith details') // and none of Slug's own notes
+  assert.deepEqual(project.turns[0].entries, [{ type: 'tool', name: 'write_files', paths: ['src/App.tsx'] }, { type: 'text', text: 'Done.' }])
+  assert.deepEqual([project.versions.length, project.versions[0].number, project.versions[0].checks_passed], [1, 1, true])
+  assert.equal(JSON.stringify(project).includes('snapshot_path'), false)
+  assert.equal(await me.left(), 4)
+})
+
+test('a turn that changes no files adds no version', async () => {
+  const me = await user()
+  const t = await api((_, n) => (n === 0 ? write('v') : reply(say('Just talking.'))))
+  const { project_id } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await t.settled(me.token, project_id)
+  await t.json(me.token, 'POST', `/projects/${project_id}/turns`, { message: 'explain' })
+  assert.equal((await t.settled(me.token, project_id)).versions.length, 1)
+})
+
+test('F20: another user gets "not found" everywhere, and signed-out requests are refused', async () => {
+  const [me, other] = [await user(), await user()]
+  const t = await api(twoStep)
+  const { project_id: id, turn_id: turn } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await t.settled(me.token, id)
+  const routes: [string, string, object?][] = [
+    ['GET', `/projects/${id}`], ['PATCH', `/projects/${id}`, { name: 'x' }], ['POST', `/projects/${id}/turns`, { message: 'x' }],
+    ['POST', `/projects/${id}/preview`], ['POST', `/projects/${id}/preview/keep`], ['POST', `/turns/${turn}/stop`], ['GET', `/turns/${turn}/stream`],
+  ]
+  for (const [method, path, body] of routes) {
+    assert.equal((await t.json(other.token, method, path, body)).status, 404, `${method} ${path}`)
+    assert.equal((await t.json('', method, path, body)).status, 401, `signed out: ${method} ${path}`)
+  }
+  assert.deepEqual((await t.json(other.token, 'GET', '/projects')).body, [])
+  assert.equal((await t.json(me.token, 'GET', "/projects/1'%20or%201=1")).status, 404)
+  assert.equal(await other.left(), 5)
+})
+
+test('F21: the browser key can read and write nothing', async () => {
+  const me = await user()
+  for (const table of ['profiles', 'projects', 'turns', 'messages', 'versions', 'publications', 'usage_events']) {
+    const { data, error } = await me.browser.from(table).select('*')
+    assert.ok(error || data?.length === 0, `read ${table}`)
+    assert.ok((await me.browser.from(table).insert({ user_id: me.id })).error, `insert ${table}`)
+  }
+  await me.browser.from('profiles').update({ prompts_left: 999 }).eq('user_id', me.id)
+  assert.equal(await me.left(), 5)
+  for (const [name, args] of [
+    ['start_turn', { p_user: me.id, p_project: randomUUID(), p_kind: 'chat', p_daily_cap: 9, p_max_running: 9 }],
+    ['finish_turn', { p_turn: randomUUID(), p_status: 'done', p_error: null, p_refund: true }],
+    ['create_project', { p_user: me.id, p_name: 'x', p_max: 9 }],
+  ] as const) assert.equal((await me.browser.rpc(name, args)).error?.code, '42501', name)
+  const stored = await me.browser.storage.from('snapshots').list()
+  assert.ok(stored.error || stored.data.length === 0)
+})
+
+test('F22: 20 starts at once never overspend the balance or the daily cap', async () => {
+  const store = createStore(url, secret)
+  const me = await user(3)
+  const projects = await Promise.all(Array.from({ length: 20 }, async () => (await admin.from('projects').insert({ user_id: me.id, name: 'p' }).select('id').single()).data!.id))
+  const results = await Promise.all(projects.map((id) => store.startTurn(me.id, id, 'chat', limits)))
+  assert.equal(results.filter((r) => 'turn_id' in r).length, 3)
+  assert.equal(results.filter((r) => 'error' in r && r.error === 'no_prompts').length, 17)
+  assert.equal(await me.left(), 0)
+
+  const { data } = await admin.from('turns').select('prompts_used').gt('prompts_used', 0)
+  const rich = await user(20)
+  const more = await Promise.all(Array.from({ length: 20 }, async () => (await admin.from('projects').insert({ user_id: rich.id, name: 'p' }).select('id').single()).data!.id))
+  const capped = await Promise.all(more.map((id) => store.startTurn(rich.id, id, 'chat', { ...limits, promptsPerDay: data!.length + 2 })))
+  assert.equal(capped.filter((r) => 'turn_id' in r).length, 2)
+  assert.equal(await rich.left(), 18)
+})
+
+test('finishing a turn twice gives the prompt back once', async () => {
+  const store = createStore(url, secret)
+  const me = await user(1)
+  const id = (await store.createProject(me.id, 'p'))!
+  const started = await store.startTurn(me.id, id, 'chat', limits)
+  assert.ok('turn_id' in started)
+  assert.equal(await store.finishTurn(started.turn_id, 'failed', 'internal', true), true)
+  assert.equal(await store.finishTurn(started.turn_id, 'failed', 'internal', true), false)
+  assert.equal(await me.left(), 1)
+})
+
+test('refusals charge nothing and leave no empty project behind', async () => {
+  const broke = await user(0)
+  const t = await api(twoStep)
+  const refused = await t.json(broke.token, 'POST', '/projects', { message: 'x' })
+  assert.deepEqual([refused.status, refused.body.error.code], [403, 'no_prompts'])
+  assert.deepEqual((await t.json(broke.token, 'GET', '/projects')).body, [])
+  const blocked = await user()
+  await admin.from('profiles').update({ blocked: true }).eq('user_id', blocked.id)
+  assert.equal((await t.json(blocked.token, 'POST', '/projects', { message: 'x' })).body.error.code, 'blocked')
+  for (const message of ['', '   ', 'x'.repeat(8_001), 5, undefined]) assert.equal((await t.json(blocked.token, 'POST', '/projects', { message })).status, 400)
+  const many = await user()
+  for (let i = 0; i < 5; i++) await admin.from('projects').insert({ user_id: many.id, name: 'p' })
+  assert.equal((await t.json(many.token, 'POST', '/projects', { message: 'x' })).body.error.code, 'too_many_projects')
+})
+
+test('F18: a busy sandbox pool ends the turn without charging', async () => {
+  const me = await user()
+  const t = await api(twoStep, { boxes: { create: async () => { throw new SlotsBusyError() } } })
+  const project = await t.settled(me.token, (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body.project_id)
+  assert.equal(project.turns[0].error.code, 'slots')
+  assert.equal(await me.left(), 5)
+})
+
+test('F23: two sends at once start one turn', async () => {
+  const me = await user()
+  const t = await api(async (_, n) => { await sleep(150); return n % 2 === 0 ? write(`v${n}`) : reply(say('ok')) })
+  const { project_id: id } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await t.settled(me.token, id)
+  const sends = await Promise.all([1, 2, 3].map(() => t.json(me.token, 'POST', `/projects/${id}/turns`, { message: 'again' })))
+  assert.deepEqual(sends.map((s) => s.status).sort(), [201, 409, 409])
+  await t.settled(me.token, id)
+  assert.equal(await me.left(), 3)
+})
+
+test('F24: leaving and coming back mid-turn misses and repeats nothing', async () => {
+  const me = await user()
+  const t = await api(async ({ onText }, n) => {
+    if (n === 0) return write('v')
+    for (const word of ['one ', 'two ', 'three ', 'four ', 'five']) { onText(word); await sleep(60) }
+    return reply(say('one two three four five'))
+  })
+  const { project_id: id, turn_id: turn } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await t.follow(me.token, turn, (event) => event.type === 'text')
+  await sleep(70) // disconnected while words arrive
+  let text = ''
+  const events = await t.follow(me.token, turn)
+  for (const event of events) {
+    if (event.type === 'state') text = event.state.entries.map((e) => (e.type === 'text' ? e.text : '')).join('')
+    if (event.type === 'text') text += event.text
+  }
+  assert.equal(text, 'one two three four five')
+  assert.equal(events.at(-1)!.type, 'end')
+  assert.equal((await t.settled(me.token, id)).turns[0].status, 'done')
+  assert.deepEqual((await t.follow(me.token, turn)).map((e) => e.type), ['end']) // after it finished
+})
+
+test('F26: Stop ends the model call quickly, keeps files and counts the prompt', async () => {
+  const me = await user()
+  const t = await api((request, n) => (n === 0 ? write('kept') : sleep(20_000, reply(), { signal: request.signal })))
+  const { project_id: id, turn_id: turn } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await t.follow(me.token, turn, (event) => event.type === 'state' && event.state.entries.length > 0)
+  const start = Date.now()
+  assert.equal((await t.json(me.token, 'POST', `/turns/${turn}/stop`)).status, 204)
+  const project = await t.settled(me.token, id)
+  assert.ok(Date.now() - start < 2_000, `took ${Date.now() - start} ms`)
+  assert.deepEqual([project.turns[0].status, project.versions.length], ['stopped', 1])
+  assert.equal(await me.left(), 4)
+})
+
+test('F44: a used-up quota gives the prompt back', async () => {
+  const me = await user()
+  const t = await api(() => { throw new ModelError('quota', 'x') })
+  const project = await t.settled(me.token, (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body.project_id)
+  assert.deepEqual([project.turns[0].status, project.turns[0].error.code], ['failed', 'model_quota'])
+  assert.equal(await me.left(), 5)
+})
+
+test('F25: a restart settles the turn, returns the prompt and saves the files next time', async () => {
+  const me = await user()
+  const first = await api(async (request, n) => (n === 0 ? write('half done') : sleep(60_000, reply(), { signal: request.signal })))
+  const { project_id: id, turn_id: turn } = (await first.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await first.follow(me.token, turn, (event) => event.type === 'state' && event.state.entries.length > 0)
+  await sleep(100)
+
+  // A new process: same database and sandboxes, no memory of the turn.
+  let seen: ReplyRequest['steps'] = []
+  const second = await api((request, n) => { if (n === 0) seen = structuredClone(request.steps); return reply(say('Continuing.')) }, { boxes: first.memory.boxes })
+  assert.ok((await second.runner.recover()) >= 1)
+  let project = (await second.json(me.token, 'GET', `/projects/${id}`)).body
+  assert.equal(project.turns[0].status, 'interrupted')
+  assert.equal(await me.left(), 5)
+  await second.json(me.token, 'POST', `/projects/${id}/preview`)
+  await second.json(me.token, 'POST', `/projects/${id}/preview`)
+  project = (await second.json(me.token, 'GET', `/projects/${id}`)).body
+  assert.deepEqual(project.versions.map((v: any) => v.label), ['Recovered work'])
+  await second.json(me.token, 'POST', `/projects/${id}/turns`, { message: 'go on' })
+  await second.settled(me.token, id)
+  assert.match(JSON.stringify(seen), /last turn was interrupted, so its changes may be incomplete/)
+
+  // The old process finishes late. It must not change the settled turn or give the prompt back again.
+  first.runner.stop(turn)
+  await sleep(300)
+  assert.equal((await second.json(me.token, 'GET', `/projects/${id}`)).body.turns[0].status, 'interrupted')
+  assert.equal(await me.left(), 4)
+})
+
+test('F17: when saving fails, the turn is not marked done, the prompt is returned and the files are saved next time', async () => {
+  const me = await user()
+  let broken = true
+  const real = createStore(url, secret)
+  const t = await api((_, n) => (n === 0 ? write('precious') : reply(say('ok'))), {
+    store: { saveSnapshot: (path, bytes) => (broken ? Promise.reject(new Error('storage down')) : real.saveSnapshot(path, bytes)) },
+  })
+  const { project_id: id } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  let project = await t.settled(me.token, id)
+  assert.deepEqual([project.turns[0].status, project.turns[0].error.code, project.versions.length], ['failed', 'save_failed', 0])
+  assert.equal(await me.left(), 5)
+  broken = false
+  await t.json(me.token, 'POST', `/projects/${id}/preview`)
+  project = (await t.json(me.token, 'GET', `/projects/${id}`)).body
+  assert.equal(project.versions.length, 1)
+})
+
+test('F16: a lost sandbox is rebuilt from the last version, and a failed rebuild never replaces work', async () => {
+  const me = await user()
+  let failLoads = false
+  const real = createStore(url, secret)
+  const t = await api((_, n) => (n === 0 ? write('my work') : reply(say('ok'))), {
+    store: { loadSnapshot: (path) => (failLoads ? Promise.reject(new Error('storage down')) : real.loadSnapshot(path)) },
+  })
+  const { project_id: id } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await t.settled(me.token, id)
+  t.memory.all.clear()
+  failLoads = true
+  await t.json(me.token, 'POST', `/projects/${id}/turns`, { message: 'again' })
+  assert.equal((await t.settled(me.token, id)).turns[1].error.code, 'internal')
+  assert.equal(t.memory.all.size, 0) // the half-built sandbox was removed
+  failLoads = false
+  const previews = await Promise.all([1, 2, 3].map(() => t.json(me.token, 'POST', `/projects/${id}/preview`)))
+  assert.equal(new Set(previews.map((p) => p.body.url)).size, 1) // one sandbox, however many tabs
+  assert.deepEqual([...t.memory.all.values()], [{ 'src/App.tsx': 'my work' }])
+  assert.equal((await t.settled(me.token, id)).versions.length, 1)
+})
+
+test('F31: other origins are refused, and a quiet stream sends heartbeats', async () => {
+  const me = await user()
+  const t = await api((_, n) => (n === 0 ? sleep(200, write('v')) : reply(say('ok'))))
+  const from = (origin: string, method = 'GET') => fetch(`${t.base}/me`, { method, headers: { origin, authorization: `Bearer ${me.token}` } })
+  assert.equal((await from('http://evil.test')).status, 403)
+  assert.equal((await from('http://web.test')).headers.get('access-control-allow-origin'), 'http://web.test')
+  assert.equal((await from('http://web.test', 'OPTIONS')).status, 204)
+  const { turn_id: turn, project_id: id } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  assert.match(await (await t.request(me.token, 'GET', `/turns/${turn}/stream`)).text(), /: still here/)
+  await t.settled(me.token, id)
+})
+
+test('chats longer than one database page load completely and in order', async () => {
+  const store = createStore(url, secret)
+  const me = await user()
+  const id = (await store.createProject(me.id, 'p'))!
+  const started = await store.startTurn(me.id, id, 'chat', limits)
+  assert.ok('turn_id' in started)
+  const rows = Array.from({ length: 1_203 }, (_, n) => ({ project_id: id, turn_id: started.turn_id, role: 'assistant', content: [say(String(n))] }))
+  await admin.from('messages').insert(rows)
+  const steps = await store.conversation(id, started.turn_id).load()
+  assert.deepEqual(steps, rows.flatMap((row) => row.content))
+})

@@ -10,7 +10,7 @@ This doc is the single source for **limits** and **failure modes**. Other docs l
 | Web app | React, Vite, TypeScript, Tailwind, shadcn/ui on Cloudflare Pages | $0 | Same stack Slug generates; stays up when the API sleeps | Serving it from Render (landing page would sleep too) |
 | API | Node, Express, TypeScript on Render free | $0 | Your strength; allows long requests | Workers (poor fit for long agent turns), a paid server |
 | Database, auth, files | Supabase free (Postgres, Auth, Storage) | $0 | One service for three needs | MongoDB plus separate auth and storage |
-| Model | Gemini Helium (`gemini-helium`), set by `BUILD_MODEL` | $0 on the free tier | Your choice of provider; strongest Gemini model on the free tier | Gemini 3.5 Flash-Lite (free, weaker), Gemini Neon (paid only), Claude (no free tier) |
+| Model | Gemini 3.5 Flash-Lite with medium thinking, set by `BUILD_MODEL` and `BUILD_THINKING` | $0 on the free tier | Built 10 of 10 test prompts, at about 1 second per reply | Gemini Helium (free, but 20 requests a day), Gemini Neon (paid only), Claude (no free tier) |
 | Sandbox | E2B Hobby, 2 vCPU, 2 GiB | $0 until the $100 credit ends | Real Linux; paused sandboxes aren't billed for compute | Daytona, WebContainers |
 | Published apps | One static Cloudflare Worker per app on `workers.dev` | $0 | Free URL, own origin per app, single-page routing built in | R2 with a wildcard domain (needs a paid domain) |
 | Live updates | Server-Sent Events read with `fetch` | $0 | One-way stream; `fetch` can send the auth header | `EventSource` (can't send headers), WebSockets |
@@ -172,14 +172,14 @@ Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `
 | Sandboxes, 20 hours | $2.70 from E2B's one-time $100 credit | same |
 | Hosting, database, publishing | $0 | $0 |
 
-- Paid figures assume 300,000 cached tokens read, 40,000 written and 10,000 output per prompt. Phase 1b measures the real numbers.
+- Measured on Flash-Lite over the ten test prompts: 12 requests, 61 seconds, 141,000 input tokens (101,000 of them cached) and 19,000 output tokens each, on average. The paid figures are older estimates.
 - On the free tier the limit is requests, not money. One prompt can use up to 25 requests, so the daily quota sets how many prompts are possible.
 - The E2B credit covers about 750 hours and doesn't renew. With no payment method, the workspace is blocked when it runs out.
 
 ## Risks and unknowns
-- **Free quota:** Google shows your limits only in AI Studio, so the number of prompts per day is unknown until you check.
+- **Free quota:** Helium allows 20 requests a day. Flash-Lite's daily limit hasn't been hit yet; more than 200 requests worked on 2026-12-26. 30 prompts a day would need about 360.
 - **Privacy:** Google may use free-tier content to improve its products. Don't enter anything private.
-- **Quality:** Google recommends the paid Neon model for complex software work. Phase 1b tests whether Helium is enough.
+- **Quality:** Flash-Lite builds reliably but adds features nobody asked for, and its summaries can oversell.
 - **Overload:** on 2026-12-26 Helium often returned 503 or took 15 to 50 seconds for a small reply. Flash-Lite took about 1 second.
 - **Per-minute limit:** the free tier allows 250,000 input tokens a minute on Flash-Lite. Three long turns at once can reach it; they then wait and continue.
 - Free plans can change. Each was checked on 2026-12-25.

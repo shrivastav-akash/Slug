@@ -4,12 +4,16 @@
 
 _Rewrite this section each time. Last updated: 2026-12-26 · claude-opus-5-6_
 
-- **Working on:** phase 2b, snapshots and sandbox lifecycle. Phase 1b's prompts are still being scored.
-- **Done:** phase 1a: the agent loop runs in a terminal. From `server/`: `npm test`, `npm run check`, and `node --env-file=../.env src/cli.ts <folder> "<message>"`.
-- **Done:** phase 2a: sandboxes with a live preview. After changing `template/`, run `node --env-file=../.env src/build-template.ts` in `server/`.
+- **Working on:** phase 3c, the web app.
+- **Done:** 1a, 1b, 2a, 2b, 3a and 3b. The API builds real apps from start to finish on this machine.
+- **Run it locally:** start Docker, run `npx supabase start`, then `npm run dev` in `server/`. `.env.local` holds the local database settings and overrides `.env`.
+- **Tests:** in `server/`, `npm test` (no services), `npm run test:api` (local database), and the `*.check.ts` files (real E2B and Gemini, run by hand).
+- After changing `template/`, run `node --env-file=../.env src/build-template.ts` in `server/`.
 - **How to work:** build every phase in order without stopping, update docs, then one commit and tag per phase. Push only when the user says so.
 - **Gotchas:**
-  - Run with `BUILD_MODEL=gemini-helium` in front of the command until `.env` is fixed; it still names a Claude model.
+  - `.env` still names a Claude model. `.env.local` overrides it for local runs.
+  - `supabase migration new` waits for input. Add `< /dev/null`.
+  - Google reports a used-up daily quota as `too_many_requests`; only the text says "per day".
   - The connected Supabase tool is signed in to a **different account**. Never run migrations through it: it only shows unrelated projects.
   - E2B kills sandboxes after 5 minutes by default, and new E2B projects make previews private.
   - `tsc --noEmit` checks nothing in Vite's starter. Use `tsc -b`.
@@ -22,8 +26,8 @@ _Rewrite this section each time. Last updated: 2026-12-26 · claude-opus-5-6_
 
 None of these stop phases 1a to 2b.
 
-- [ ] Set `BUILD_MODEL=gemini-helium` in `.env`
-- [ ] Free daily limits for Gemini Helium and 3.5 Flash-Lite, from AI Studio (sets the daily cap)
+- [ ] Set `BUILD_MODEL=gemini-3.5-flash-lite` and add `BUILD_THINKING=medium` in `.env`
+- [ ] Free daily request limit for Gemini 3.5 Flash-Lite, from AI Studio (sets the daily cap)
 - [ ] Database access for the hosted Supabase project, or paste the migration into its SQL editor (3a, live)
 - [ ] `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env` (3c, live)
 - [ ] Google sign-in in Supabase; only GitHub and email are on (3c)

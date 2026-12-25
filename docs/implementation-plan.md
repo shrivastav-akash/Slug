@@ -38,11 +38,11 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 - Goal: choose the model with evidence.
 - Changes: `evals/` with 10 prompts and a script that runs them and records pass or fail, requests, tokens and time.
 - Test checklist:
-  - [ ] F8: Gemini Helium and 3.5 Flash-Lite are both scored, spread over several days if the quota requires it
-  - [ ] Rule: use the best free model if at least 8 of 10 pass. Otherwise, decide together on quality against price
-  - [ ] F9: "add login" gets an honest answer and no fake login
-  - [ ] The TRD is updated with requests and tokens per prompt, and prompts possible per day
-- Status: not started
+  - [ ] F8: Gemini Helium and 3.5 Flash-Lite are both scored. **Flash-Lite: 10 of 10 build.** Helium is not scored: its free tier allows 20 requests a day, which is less than two prompts
+  - [x] Rule: use the best free model if at least 8 of 10 pass. Otherwise, decide together on quality against price
+  - [x] F9: "add login" gets an honest answer and no fake login
+  - [x] The TRD is updated with requests and tokens per prompt, and prompts possible per day
+- Status: done 2026-12-26 with Flash-Lite chosen. "Pass" means that the app type-checks and builds; nobody has judged the ten apps by eye. The login prompt failed F9 at first with an invented sync feature, and passed after a stronger rule was added to every message
 
 ## Phase 2a: Sandbox and live preview
 
@@ -64,33 +64,33 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 - Test checklist:
   - [x] F15: an idle sandbox pauses, then resumes with its files
   - [x] F16: a killed sandbox is rebuilt and the preview works
-  - [ ] F17: with uploads forced to fail, the turn isn't marked finished
+  - [x] F17: with uploads forced to fail, the turn isn't marked finished
   - [x] F18: with the limit set to 1, a second project gets the busy message
   - [x] F19: a sandbox past the cycle age is paused and resumed before a turn
-- Status: done 2026-12-26 except F17, which needs the turn runner and is checked in 3b. Re-run with `node --env-file=../.env src/lifecycle.check.ts` in `server/`. A paused sandbox resumes in about 2 seconds
+- Status: done 2026-12-26 (F17 was checked with the turn runner in 3b). Re-run with `node --env-file=../.env src/lifecycle.check.ts` in `server/`. A paused sandbox resumes in about 2 seconds
 
 ## Phase 3a: Database, login and access
 
 - Goal: accounts, projects and a prompt balance that can't be bypassed.
 - Changes: first migration, API login check, project endpoints, `start_turn` and `finish_turn`.
 - Test checklist:
-  - [ ] F20: user A gets "not found" for user B's project on every endpoint
-  - [ ] F21: the browser key can't read or write any table, or run either function
-  - [ ] F22: 20 parallel starts can't take a balance below zero or pass the daily cap
-  - [ ] Finishing a turn twice gives the prompt back only once
+  - [x] F20: user A gets "not found" for user B's project on every endpoint
+  - [x] F21: the browser key can't read or write any table, or run either function
+  - [x] F22: 20 parallel starts can't take a balance below zero or pass the daily cap
+  - [x] Finishing a turn twice gives the prompt back only once
 - Rollback: this is a new database, so reset it and revert the commit.
-- Status: not started
+- Status: done 2026-12-26 on a local database. Run `npx supabase start`, then `npm run test:api` in `server/`. **Not applied to the hosted project yet**, because it needs access from the user
 
 ## Phase 3b: Durable turns and streaming
 
 - Goal: turns run independently of the browser connection.
 - Changes: background turn runner, stream endpoint, Stop, start-up recovery.
 - Test checklist:
-  - [ ] F23: two simultaneous sends start one turn
-  - [ ] F24: disconnect and reconnect mid-turn; nothing is missing or repeated
-  - [ ] F25: kill the server mid-turn; on restart the turn is marked, the prompt given back and files recovered
-  - [ ] F26: Stop ends the model call within 2 seconds and keeps the files
-- Status: not started
+  - [x] F23: two simultaneous sends start one turn
+  - [x] F24: disconnect and reconnect mid-turn; nothing is missing or repeated
+  - [x] F25: kill the server mid-turn; on restart the turn is marked, the prompt given back and files recovered
+  - [x] F26: Stop ends the model call within 2 seconds and keeps the files
+- Status: done 2026-12-26. Also checked with real Gemini and E2B by killing the API in the middle of a build: `src/live.check.ts`. First visible step after 3.8 seconds
 
 ## Phase 3c: Web app
 

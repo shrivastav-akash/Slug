@@ -19,7 +19,8 @@ Entries dated 2026-12-25 were made by claude-opus-5-6, from your instruction to 
 - Context: Helium's free tier allows 20 requests a day, and one prompt needs about 10 to 16. It was also overloaded for much of the day.
 - Decision: use `gemini-3.5-flash-lite` with medium thinking.
 - Why: it is the only free model with enough requests. It answers in about a second. Revisit if Google raises Helium's free limit.
-- Made by: claude-opus-5-6, provisional until all ten test prompts are scored
+- Result: 10 of 10 test prompts built, above the target of 8.
+- Made by: claude-opus-5-6
 
 ### 2026-12-26 · The sandbox can reach only the npm registry
 - Decision: block all other outgoing traffic, start Vite from the template, and restart it with a shell loop.

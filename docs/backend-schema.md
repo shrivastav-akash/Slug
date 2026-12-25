@@ -66,7 +66,7 @@ Every table has `created_at timestamptz not null default now()`.
 | turn_id | uuid | yes | | references `turns` |
 | restored_from | int | yes | | source version number |
 | label | text | no | | short summary |
-| snapshot_path | text | no | | file in the private `snapshots` bucket |
+| snapshot_path | text | no | | file in the private `snapshots` bucket, named by a hash of its contents. Versions can share one |
 | size_bytes | int | no | | |
 | checks_passed | boolean | no | false | |
 
@@ -92,12 +92,14 @@ Every table has `created_at timestamptz not null default now()`.
 - Rows survive project deletion, so usage totals stay correct.
 
 ## Database functions
-- **`start_turn(user, project, kind, daily_cap)`**, in one transaction:
+- **`start_turn(user, project, kind, daily_cap, max_running)`**, in one transaction:
   1. Take one global lock, so two users can't both pass the daily cap.
   2. Check that the user owns the project and isn't blocked.
   3. For a chat turn, check today's prompts (since midnight Pacific) against the cap.
   4. For a chat turn, take one prompt from the balance. Insert the running turn.
-- **`finish_turn(turn, status)`**: only acts on a running turn. Sets the status, and gives the prompt back if the turn failed, was interrupted or got no model reply. Calling it twice changes nothing.
+- **`create_project(user, name, max)`**: refuses past the project limit.
+- **`add_version(...)`**: adds the next numbered version and makes it current, in one step.
+- **`finish_turn(turn, status, error, refund)`**: only acts on a running turn. Sets the status, and gives the prompt back if the turn failed, was interrupted or got no model reply. Calling it twice changes nothing.
 
 ## Relationships
 ```mermaid
