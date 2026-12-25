@@ -114,7 +114,7 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
   - [ ] F30: the API runs locally against production data, following written steps (steps are in `DEPLOY.md`)
   - [ ] F31: a request from another origin is refused, and a 5-minute turn streams to the end
   - [x] No secret appears in the built web files
-  - [ ] Memory stays under 512 MB with 3 turns running
+  - [x] Memory stays under 512 MB with 3 turns running (103 MB at most, measured locally with three real builds at once)
 - Rollback: redeploy the previous release in each dashboard.
 - Status: **files ready, not deployed.** Needs the user's accounts and an OK to push. Checked locally on 2026-12-26: the waking screen recovers by itself when the API returns, other origins are refused, quiet streams get heartbeats, and the keep-alive Worker passes a dry run
 
@@ -158,11 +158,11 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 ## Phase 6b: Portfolio page
 
 - Goal: a visitor understands Slug with every backend asleep.
-- Changes: landing page, recorded build, two or three example apps, README.
+- Changes: landing page, three recorded builds with their finished apps, README. The recordings are data played back through the real chat and version parts, so no video is needed.
 - Test checklist:
-  - [ ] F42: with the API stopped, the page, recording and examples all work
-  - [ ] Readable and usable on a phone
-- Status: not started
+  - [x] F42: with the API stopped, the page, recording and examples all work
+  - [x] Readable and usable on a phone
+- Status: done 2026-12-26. Checked with the API off, on the built site served with Cloudflare's header rules, at 390 px and 1440 px
 
 ## Phase 7: Long chats
 

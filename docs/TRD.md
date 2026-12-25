@@ -138,7 +138,7 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 | F40 | Harmful app is published | `server/src/takedown.ts` deletes the Worker and blocks its owner | 6a |
 | F41 | Published-app limit reached | Refuse with a clear message | 6a |
 | F45 | Users don't know Google may use free-tier prompts | Notice beside the first prompt box | 3c |
-| F42 | Credits run out or the backend is down during a visit | Static portfolio page and example apps still work | 6b |
+| F42 | Credits run out or the backend is down during a visit | Static portfolio page, recorded builds and example apps still work. Example apps are generated code on Slug's own address, so a header puts each in a sandbox with no access to a visitor's sign-in | 6b |
 | F43 | Long chat passes the prompt limit | Until phase 7, stop with a message; then summarize and continue in a fresh history | 7 |
 
 ## Data
@@ -184,5 +184,4 @@ Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `
 - **Per-minute limit:** the free tier allows 250,000 input tokens a minute on Flash-Lite. Three long turns at once can reach it; they then wait and continue.
 - Free plans can change. Each was checked on 2026-12-25.
 - Not yet verified:
-  - 512 MB being enough for the API
   - Cloudflare's free limits on scheduled Workers

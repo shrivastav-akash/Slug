@@ -93,8 +93,8 @@ export async function unpackFiles(sandbox: Sandbox, bytes: Uint8Array) {
 }
 
 /** The finished app's files, or why there are none. The sandbox is untrusted, so the API checks everything it returns. */
-export async function buildFiles(sandbox: Sandbox): Promise<AppFiles | 'build_failed' | 'build_too_large'> {
-  const { code } = await exec(sandbox, `npx --no-install tsc -b && npx --no-install vite build --outDir ${WORK}/dist --emptyOutDir`, { timeoutMs: 120_000 })
+export async function buildFiles(sandbox: Sandbox, base = '/'): Promise<AppFiles | 'build_failed' | 'build_too_large'> {
+  const { code } = await exec(sandbox, `npx --no-install tsc -b && npx --no-install vite build --base ${base} --outDir ${WORK}/dist --emptyOutDir`, { timeoutMs: 120_000 })
   if (code !== 0) return 'build_failed'
   // -type f leaves out links.
   const { output } = await exec(sandbox, `cd ${WORK}/dist && find . -type f -printf '%s\t%P\n'`)

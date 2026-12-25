@@ -10,6 +10,12 @@ Entries dated 2026-12-25 were made by claude-opus-5-6, from your instruction to 
 - Why: simple to explain and to enforce in one database call. Token counts are still recorded for each request.
 - Made by: user (approved), claude-opus-5-6 (refund rules)
 
+### 2026-12-26 · Recorded builds are data, not video
+- Decision: record a real build's live events, and play them back through the workspace's own chat and version parts. The finished apps are served as static files under `/examples/`.
+- Why: always sharp, small, readable by screen readers, and it can't drift from the real design. No published Workers are needed for the page to work.
+- Risk handled: the examples are generated code on Slug's address. A `sandbox` header gives each its own origin and blocks outgoing requests. Examples therefore can't use browser storage.
+- Made by: claude-opus-5-6
+
 ### 2026-12-26 · No component library or router in the web app
 - Decision: write the few controls and the three-page routing directly, instead of adding shadcn/ui and a router.
 - Why: the design uses about six controls and restyles all of them. Fewer packages to update. Revisit if the app grows past a handful of pages.

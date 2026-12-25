@@ -11,7 +11,7 @@ function length(versions: Version[], i: number): number {
 }
 
 /** Every version as a solid bar, like lines of type in a tray. The newest is on top. */
-export function Galley({ versions, currentId, busy, onRestore }: { versions: Version[]; currentId: string | null; busy: boolean; onRestore: (version: Version) => Promise<void> }) {
+export function Galley({ versions, currentId, busy, onRestore }: { versions: Version[]; currentId: string | null; busy?: boolean; onRestore?: (version: Version) => Promise<void> }) {
   const [openId, setOpenId] = useState<string | null>(null)
   // Only a version that arrives while the page is open slides in.
   const seen = useRef<Set<string> | null>(null)
@@ -54,9 +54,9 @@ export function Galley({ versions, currentId, busy, onRestore }: { versions: Ver
             <button type="button" autoFocus className="px-1 font-semibold underline" onClick={close}>Close</button>
           </div>
           <p className="break-words">{open.label}</p>
-          <p className="text-sm text-lead">{time.format(new Date(open.created_at))}{open.restored_from ? ` · restored from version ${open.restored_from}` : ''}</p>
+          <p className="text-sm text-lead">{open.created_at && time.format(new Date(open.created_at))}{open.restored_from ? ` · restored from version ${open.restored_from}` : ''}</p>
           <p className={`text-sm font-semibold ${open.checks_passed ? 'text-passed' : 'text-correction'}`}>{open.checks_passed ? '✓ Passed its checks' : '✕ Has errors'}</p>
-          {open.id === currentId ? <p className="text-sm">This is the current version.</p> : (
+          {open.id === currentId || !onRestore ? <p className="text-sm">This is the current version.</p> : (
             <>
               <p className="text-sm text-lead">Restoring adds these files as a new version. Later versions stay available.</p>
               <Button look="solid" disabled={busy} onClick={() => { close(); void onRestore(open) }}>Restore version {open.number}</Button>

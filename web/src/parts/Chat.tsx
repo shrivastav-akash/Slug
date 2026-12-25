@@ -44,13 +44,14 @@ export function phaseLabel({ phase, entries, waiting, repair }: LiveState): stri
 }
 
 export function Chat({ turns, live, versions }: { turns: Turn[]; live: LiveState | null; versions: Version[] }) {
-  const end = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   // Follow new text only if the reader is already at the bottom.
-  useEffect(() => { if (pinned.current) end.current?.scrollIntoView({ block: 'end' }) })
+  // Scrolls this box only: scrollIntoView would also drag the public page along.
+  useEffect(() => { if (pinned.current && box.current) box.current.scrollTop = box.current.scrollHeight })
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Chat" onScroll={({ currentTarget: box }) => { pinned.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80 }}>
+    <div ref={box} className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="region" aria-label="Chat" onScroll={({ currentTarget: at }) => { pinned.current = at.scrollHeight - at.scrollTop - at.clientHeight < 80 }}>
       {turns.filter((turn) => turn.id !== live?.turnId && turn.status !== 'running').map((turn) => {
         const version = versions.find((item) => item.turn_id === turn.id)
         if (turn.kind === 'publish') {
@@ -85,7 +86,6 @@ export function Chat({ turns, live, versions }: { turns: Turn[]; live: LiveState
           </p>
         </TurnBlock>
       )}
-      <div ref={end} />
     </div>
   )
 }

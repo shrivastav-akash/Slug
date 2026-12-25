@@ -5,3 +5,9 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+# Example apps are generated code on Slug's own address. The sandbox gives each an origin of its own,
+# so it can't read a visitor's sign-in, and it can't send anything out.
+/examples/*
+  Content-Security-Policy: sandbox allow-scripts allow-forms allow-modals; default-src 'self' 'unsafe-inline' data: blob:; connect-src 'none'; frame-ancestors 'self'
+  ! X-Frame-Options
+  Access-Control-Allow-Origin: *
