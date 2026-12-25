@@ -86,7 +86,7 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
   app.post('/projects', async (req, res) => {
     const message = text(req.body?.message, limits.messageChars)
     await store.profile(userId(res)) // makes sure the profile exists
-    const projectId = await store.createProject(userId(res), message.split('\n')[0]!.slice(0, 60))
+    const projectId = await store.createProject(userId(res), storable(message.split('\n')[0]!.slice(0, 60)))
     if (!projectId) throw new HttpError(409, 'too_many_projects')
     let turnId: string
     let project: Project | null

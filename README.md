@@ -27,7 +27,7 @@ flowchart LR
 
 ## Things that went wrong on the way
 
-- The strongest free model allowed 20 requests a day. One prompt needs about 12, so Slug uses a smaller one, with firmer instructions and automatic repair.
+- The strongest free model allowed 20 requests a day. One prompt needed about 12, so Slug uses a smaller one. Rules written from its actual mistakes then halved that to 6.
 - Asked for a login, the model invented a "sync code" that synced nothing. The rule against faking features now travels with every message.
 - Tailwind can load JavaScript from a CSS file during a build, which got around the list of files the agent may write. Those directives are now refused.
 - Deleting a project also deleted its turns, which would have freed up the shared daily limit.

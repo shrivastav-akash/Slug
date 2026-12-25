@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fileConversation } from '../server/src/agent/conversation.ts'
 import { geminiModel } from '../server/src/agent/model.ts'
+import { repairMessage } from '../server/src/agent/repair.ts'
 import { runTurn } from '../server/src/agent/turn.ts'
 import { localWorkspace } from '../server/src/agent/workspace.ts'
 import { limits } from '../server/src/limits.ts'
@@ -35,7 +36,7 @@ for (const { id, messages } of prompts) {
   let answer = ''
   let status = ''
   let code: string | undefined
-  for (const message of messages) {
+  const send = async (message: string) => {
     const result = await runTurn({
       model,
       workspace: localWorkspace(folder),
@@ -54,7 +55,19 @@ for (const { id, messages } of prompts) {
       },
     })
     ;({ status, code } = result)
-    if (status !== 'done' || code) break
+    return status === 'done' && !code
+  }
+  let repairs = 0
+  let errors = ''
+  for (const message of messages) {
+    if (!(await send(message))) break
+    // Slug's own repair loop (runner.ts): the build decides, and three rounds is the limit.
+    errors = await buildErrors(folder)
+    for (let round = 0; errors && round < limits.repairRounds; round++) {
+      repairs++
+      if (!(await send(repairMessage(errors)))) break
+      errors = await buildErrors(folder)
+    }
   }
   // An unavailable model says nothing about quality, so leave the prompt for a later run.
   if (status === 'failed') {
@@ -62,9 +75,9 @@ for (const { id, messages } of prompts) {
     if (code === 'model_quota') break
     continue
   }
-  const errors = await buildErrors(folder)
+  errors = await buildErrors(folder)
   const pass = !errors && !code
-  const line = { id, pass, code, seconds: Math.round((Date.now() - start) / 1000), ...total, files: (await localWorkspace(folder).list()).filter((p) => p.startsWith('src/')).length, answer: answer.trim().slice(0, 600), errors: errors.slice(-600) || undefined, at: new Date().toISOString() }
+  const line = { id, pass, code, seconds: Math.round((Date.now() - start) / 1000), ...total, repairs, files: (await localWorkspace(folder).list()).filter((p) => p.startsWith('src/')).length, answer: answer.trim().slice(0, 600), errors: errors.slice(-600) || undefined, at: new Date().toISOString() }
   await appendFile(file, `${JSON.stringify(line)}\n`)
-  console.log(`${id}: ${pass ? 'pass' : 'FAIL'} ${code ?? ''} ${line.seconds}s ${total.requests} requests ${total.input} in`)
+  console.log(`${id}: ${pass ? 'pass' : 'FAIL'} ${code ?? ''} ${line.seconds}s ${total.requests} requests, ${repairs} repairs, ${total.input} in`)
 }

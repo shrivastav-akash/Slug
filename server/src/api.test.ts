@@ -602,3 +602,27 @@ test('F43: after a summary the model gets a short history, while the user still 
   assert.deepEqual(sizes, [1, 3, 5, 2])
   assert.deepEqual(project.turns.map((turn: any) => [turn.message, turn.entries.at(-1).text]), [['x', 'First answer.'], ['second message', 'Second answer.']])
 })
+
+test('an emoji cut in half by a length limit does not stop a project or version from being saved', async () => {
+  const me = await user()
+  const t = await api(twoStep)
+  const message = `${'a'.repeat(59)}😀${'b'.repeat(18)}😀 end`
+  const created = await t.json(me.token, 'POST', '/projects', { message })
+  assert.equal(created.status, 201)
+  const project = await t.settled(me.token, created.body.project_id)
+  assert.deepEqual([project.turns[0].status, project.versions.length, project.turns[0].message], ['done', 1, message])
+})
+
+test('opening the preview during a turn never pauses the sandbox under it', async () => {
+  const me = await user()
+  const memory = memoryBoxes()
+  const fresh: boolean[] = []
+  const t = await api(async (_, n) => { if (n === 2) await sleep(250); return n % 2 === 0 ? write(`v${n}`) : reply(say('ok')) }, { boxes: { ...memory.boxes, connect: (id, isFresh) => { fresh.push(isFresh); return memory.boxes.connect(id, isFresh) } } })
+  const id = await built(t, me.token)
+  const { turn_id } = (await t.json(me.token, 'POST', `/projects/${id}/turns`, { message: 'x' })).body
+  await t.follow(me.token, turn_id, (event) => event.type === 'state' && event.state.preview !== null)
+  const before = fresh.length
+  assert.equal((await t.json(me.token, 'POST', `/projects/${id}/preview`)).status, 200)
+  assert.equal(fresh.length, before)
+  await t.settled(me.token, id)
+})

@@ -10,6 +10,12 @@ Entries dated 2026-12-25 were made by claude-opus-5-6, from your instruction to 
 - Why: simple to explain and to enforce in one database call. Token counts are still recorded for each request.
 - Made by: user (approved), claude-opus-5-6 (refund rules)
 
+### 2026-12-26 · Rules come from counted failures
+- Context: across 19 recorded chats, the common problems were strict type imports, components disagreeing about shared types, extra features, and requests spent on listing files or self-checking.
+- Decision: relax the starter's strict import setting, send the file list with each message, let Slug do the checking, and keep one short rule per remaining failure.
+- Why: requests per prompt fell from 12 to 6 with the same pass rate. That matters most, because the free tier limits requests.
+- Made by: claude-opus-5-6
+
 ### 2026-12-26 · Recorded builds are data, not video
 - Decision: record a real build's live events, and play them back through the workspace's own chat and version parts. The finished apps are served as static files under `/examples/`.
 - Why: always sharp, small, readable by screen readers, and it can't drift from the real design. No published Workers are needed for the page to work.

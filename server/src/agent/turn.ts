@@ -5,7 +5,7 @@ import type { Limits } from '../limits.ts'
 import { type Conversation, unansweredCalls } from './conversation.ts'
 import { type FunctionCall, type Model, ModelError, type ModelErrorKind, type Reply, type Step, type Usage } from './model.ts'
 import { systemPrompt } from './prompt.ts'
-import { runTool, tools } from './tools.ts'
+import { runTool, storable, tools } from './tools.ts'
 import type { Workspace } from './workspace.ts'
 
 export type TurnEvent =
@@ -144,8 +144,8 @@ async function summarize(options: TurnOptions, steps: Step[], signal: AbortSigna
   const written = reply.steps.flatMap((step) => (step.type === 'model_output' ? (step.content ?? []) : [])).map((part) => (part.type === 'text' ? part.text : '')).join('')
   // The person's own words are copied, not summarised, so a poor summary can't lose a request.
   const earlier = steps.map(userText).find((text) => text.startsWith(REQUESTS))?.slice(REQUESTS.length).split(NOTES)[0] ?? ''
-  const requests = steps.map(userText).filter((text) => text && !text.startsWith('[Slug]')).map((text) => `- ${text.slice(0, 300)}`)
-  return [{ type: 'user_input', content: [{ type: 'text', text: `${REQUESTS}${[earlier.trim(), ...requests].filter(Boolean).join('\n').slice(-8_000)}\n${NOTES}${written || '(none)'}` }] }]
+  const requests = steps.map(userText).filter((text) => text && !text.startsWith('[Slug]')).map((text) => `- ${storable(text.slice(0, 300))}`)
+  return [{ type: 'user_input', content: [{ type: 'text', text: `${REQUESTS}${[earlier.trim(), ...requests].filter(Boolean).join('\n').slice(-8_000).toWellFormed()}\n${NOTES}${written || '(none)'}` }] }]
 }
 const REQUESTS = '[Slug] The conversation so far was long, so this replaces it. Everything the person asked for, oldest first:\n'
 const NOTES = '\nYour notes about the project. Read files before changing them:\n'

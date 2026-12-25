@@ -173,14 +173,14 @@ Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `
 | Sandboxes, 20 hours | $2.70 from E2B's one-time $100 credit | same |
 | Hosting, database, publishing | $0 | $0 |
 
-- Measured on Flash-Lite over the ten test prompts: 12 requests, 61 seconds, 141,000 input tokens (101,000 of them cached) and 19,000 output tokens each, on average. The paid figures are older estimates.
+- Measured on Flash-Lite over the ten test prompts: 6 requests, 56 seconds, 56,000 input tokens (31,000 of them cached) and 11,000 output tokens each, on average. The paid figures are older estimates.
 - On the free tier the limit is requests, not money. One prompt can use up to 25 requests, so the daily quota sets how many prompts are possible.
 - The E2B credit covers about 750 hours and doesn't renew. With no payment method, the workspace is blocked when it runs out.
 
 ## Risks and unknowns
-- **Free quota:** Helium allows 20 requests a day. Flash-Lite's daily limit hasn't been hit yet; more than 200 requests worked on 2026-12-26. 30 prompts a day would need about 360.
+- **Free quota:** Helium allows 20 requests a day. Flash-Lite's daily limit hasn't been hit yet; more than 400 requests worked on 2026-12-26. 30 prompts a day need about 180.
 - **Privacy:** Google may use free-tier content to improve its products. Don't enter anything private.
-- **Quality:** Flash-Lite builds reliably but adds features nobody asked for, and its summaries can oversell.
+- **Quality:** Flash-Lite builds reliably. It sometimes still adds small features nobody asked for. Whether the apps look and work well has been judged only on a few of them.
 - **Overload:** on 2026-12-26 Helium often returned 503 or took 15 to 50 seconds for a small reply. Flash-Lite took about 1 second.
 - **Per-minute limit:** the free tier allows 250,000 input tokens a minute on Flash-Lite. Three long turns at once can reach it; they then wait and continue.
 - Free plans can change. Each was checked on 2026-12-25.

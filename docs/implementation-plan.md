@@ -176,10 +176,10 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 ## Phase 8: Rules from failures
 
 - Goal: better results at almost no cost.
-- Changes: one short rules file in the system prompt, based on recorded failures.
+- Changes: one short rules file (`server/src/agent/rules.ts`) in the system prompt, based on failures counted across the recorded builds. The file list now comes with each message, and the model no longer checks its own work, because Slug does.
 - Test checklist:
-  - [ ] The test prompts score at least as well as in 1b, and the known failures are fixed
-- Status: not started
+  - [x] The test prompts score at least as well as in 1b, and the known failures are fixed
+- Status: done 2026-12-26. 10 of 10 again, with 6 requests per prompt instead of 12, and 56,000 input tokens instead of 142,000. In the first run the recipe prompt failed on a typo, because the scoring script had no repair step. It passed when run again with one, without needing the repair
 
 ## Out of scope for now
 
