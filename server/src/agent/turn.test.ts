@@ -30,7 +30,7 @@ test('runs several tool requests in order and answers each one', async () => {
     reply(call('write_files', { files: [{ path: 'src/a.ts', content: '1' }] }), call('edit_file', { path: 'src/a.ts', old_text: '1', new_text: '2' })),
     reply(say('Finished.')),
   ])
-  assert.deepEqual(await runTurn(t.options), { status: 'done', code: undefined, message: undefined, replied: true })
+  assert.deepEqual(await runTurn(t.options), { status: 'done', code: undefined, replied: true })
   assert.equal(t.workspace.files['src/a.ts'], '2')
   assertAnswered(t.conversation.steps)
 })
@@ -89,11 +89,10 @@ test('F3: a model that stays busy ends the turn without charging', async () => {
   assert.equal(t.requests.length, 4)
 })
 
-test('F44: a used-up daily quota is not retried and says when it resets', async () => {
+test('F44: a used-up daily quota is not retried', async () => {
   const t = setup([() => { throw new ModelError('quota', 'x') }])
   const result = await runTurn(t.options)
   assert.deepEqual([result.status, result.code], ['failed', 'model_quota'])
-  assert.match(result.message!, /reset at \d{4}-/)
   assert.equal(t.requests.length, 1)
 })
 

@@ -125,8 +125,11 @@ async function execute(name: string, args: Record<string, unknown>, workspace: W
   }
 }
 
+/** Postgres can't store NUL or half an emoji in JSON, and clipping can cut an emoji in two. */
+export const storable = (value: string) => value.toWellFormed().replaceAll('\0', '')
+
 export function toolResult(call: Pick<FunctionCall, 'id' | 'name'>, value: string, isError = false): FunctionResult {
-  return { type: 'function_result', call_id: call.id, name: call.name, is_error: isError, result: [{ type: 'text', text: clip(value) }] }
+  return { type: 'function_result', call_id: call.id, name: call.name, is_error: isError, result: [{ type: 'text', text: storable(clip(value)) }] }
 }
 
 /** Always returns a result. Problems the model can fix come back as error results, not exceptions. */

@@ -6,6 +6,7 @@ import { fileConversation } from './agent/conversation.ts'
 import { geminiModel } from './agent/model.ts'
 import { runTurn } from './agent/turn.ts'
 import { localWorkspace } from './agent/workspace.ts'
+import { codes } from './codes.ts'
 import { limits } from './limits.ts'
 import { buildErrors, ensureProject } from './project.ts'
 
@@ -39,7 +40,7 @@ const result = await runTurn({
     }
   },
 })
-console.log(`\n\n[${result.status}${result.code ? `: ${result.code}` : ''}] ${result.message ?? ''}`)
+console.log(`\n\n[${result.status}${result.code ? `: ${result.code}` : ''}] ${result.code ? codes[result.code] : ''}`)
 const errors = await buildErrors(folder)
 console.log(errors ? `Build failed:\n${errors}` : 'Build passed.')
 process.exit(errors || result.status === 'failed' ? 1 : 0)

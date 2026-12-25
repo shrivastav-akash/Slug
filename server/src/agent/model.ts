@@ -151,6 +151,10 @@ export function geminiModel(options: { apiKey: string; model: string; thinking?:
         throw new ModelError('busy', 'The model sent a tool request that could not be read', cause)
       }
     }
+    // Model steps must be stored exactly as received, so one that Postgres can't hold is asked for again.
+    let bad = false
+    JSON.stringify(steps, (_, value) => (typeof value === 'string' && (value.includes('\0') || !value.isWellFormed()) && (bad = true), value))
+    if (bad) throw new ModelError('busy', 'The model sent characters that cannot be stored')
     return { steps: steps.filter(Boolean), cutOff: false, usage }
   }
 

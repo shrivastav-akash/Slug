@@ -1,5 +1,8 @@
 // Every limit in one place. The table in docs/TRD.md must match this file.
 export const limits = {
+  promptsPerDay: 30, // for all users together
+  turnsAtOnce: 3,
+  projectsPerUser: 5,
   stepsPerTurn: 25,
   turnMs: 10 * 60_000,
   /** A model request that sends nothing for this long is dropped and retried. */
