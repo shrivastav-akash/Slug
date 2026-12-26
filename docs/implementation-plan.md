@@ -185,9 +185,9 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
 
 - Goal: find and fix flaws before going online.
 - Test checklist:
-  - [x] 19 bugs fixed, listed in [the bug trail](bugs/2026-12-26-full-review.md)
+  - [x] 36 bugs fixed over two rounds, listed in [the bug trail](bugs/2026-12-26-full-review.md)
   - [x] Unit, API, live sandbox and browser checks pass
-- Status: done 2026-12-26, with one login finding waiting for the user's OK
+- Status: done 2026-12-26, with two findings waiting for the user's OK: login errors and refund rules
 
 ## Out of scope for now
 

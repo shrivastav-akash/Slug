@@ -46,6 +46,24 @@ test('F6: Tailwind directives that load code are refused in every kind of file',
   assert.ok((await use(workspace, 'edit_file', { path: 'src/b.css', old_text: 'a{}', new_text: '@config "x";' })).error)
 })
 
+test('F6: the check stays fast on text made to slow it down', async () => {
+  const start = Date.now()
+  for (const content of ['@/*'.repeat(60_000), `${'@/*'.repeat(60_000)}*/`, '@/**/'.repeat(40_000), '/*@*/'.repeat(40_000)]) await use(memoryWorkspace(), 'write_files', { files: [{ path: 'src/a.css', content }] })
+  assert.ok((await use(memoryWorkspace(), 'write_files', { files: [{ path: 'index.html', content: 'style='.repeat(30_000) }] })).error) // too long for an HTML file
+  assert.ok(Date.now() - start < 1_000, `took ${Date.now() - start} ms`)
+  assert.ok((await use(memoryWorkspace(), 'write_files', { files: [{ path: 'src/a.css', content: 'a{content:"/*"} @plugin "./x.js"; /* */' }] })).error)
+})
+
+test('F6: an encoded style attribute, which Vite decodes and builds as CSS, is refused in HTML', async () => {
+  const hidden = `<div style="&#64;plugin './src/x.js'; background:url(x)"></div>`
+  const workspace = memoryWorkspace({ 'index.html': '<p>' })
+  for (const content of [hidden, hidden.replace(' style="', "/STYLE = '").replace(')"', ")'").replaceAll("'./src/x.js'", 'x'), '<p style=&commat;plugin>']) assert.ok((await use(workspace, 'write_files', { files: [{ path: 'index.html', content }] })).error, content)
+  assert.ok((await use(workspace, 'edit_file', { path: 'index.html', old_text: '<p>', new_text: hidden })).error)
+  assert.ok(!(await use(workspace, 'write_files', { files: [{ path: 'src/a.txt', content: hidden }] })).error)
+  assert.ok((await use(workspace, 'rename_file', { from: 'src/a.txt', to: 'index.html' })).error)
+  assert.ok(!(await use(workspace, 'write_files', { files: [{ path: 'index.html', content: '<p style="color:red">Fish &amp; chips</p>' }, { path: 'src/A.tsx', content: 'const a = <p style={open&&big} />' }] })).error)
+})
+
 test('F6: one refused file means none are written', async () => {
   const workspace = memoryWorkspace()
   const files = [{ path: 'src/ok.ts', content: '' }, { path: 'vite.config.ts', content: '' }]
@@ -68,6 +86,8 @@ test('F6: links are refused on a real disk', async () => {
   assert.ok(!(await use(workspace, 'write_files', { files: [{ path: 'src/new/a.ts', content: 'x' }] })).error)
   assert.equal((await use(workspace, 'read_file', { path: 'src/new/a.ts' })).text, 'x')
   assert.match((await use(workspace, 'read_file', { path: 'src/none.ts' })).text, /doesn't exist/)
+  await writeFile(join(root, 'src/file.ts'), 'x')
+  for (const [name, args] of [['delete_file', { path: 'src/new' }], ['read_file', { path: 'src/file.ts/x' }], ['write_files', { files: [{ path: 'src/file.ts/x.ts', content: '' }] }], ['write_files', { files: [{ path: 'src/new', content: '' }] }], ['rename_file', { from: 'src/file.ts', to: 'src/new/a.ts/b.ts' }]] as const) assert.ok((await use(workspace, name, args)).error, name)
   await writeFile(join(root, '.env.local'), 'KEY=very-secret')
   assert.doesNotMatch((await use(workspace, 'search_files', { query: 'key' })).text + (await use(workspace, 'list_files', {})).text, /secret|\.env/)
 })

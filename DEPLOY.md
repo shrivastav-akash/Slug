@@ -18,7 +18,8 @@ From `server/`: `node --env-file=../.env src/build-template.ts`. Already done fo
 1. The repository is on GitHub. Before each push, check that `git ls-files | grep .env` shows only `.env.example`.
 2. In Render: **New → Blueprint**, choose the repository, and type in the secrets it asks for.
 3. `WEB_ORIGIN` is the web app's exact address, without a slash at the end.
-4. Open `https://<api>/health`. It should answer `{"ok":true}`.
+4. Pushing doesn't deploy. Use **Manual Deploy** when nobody is building, because a deploy interrupts running builds.
+5. Open `https://<api>/health`. It should answer `{"ok":true}`.
 
 ## 4. Web app (Cloudflare Pages)
 1. Put the live `VITE_API_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.production.local` (ignored by git). Without it, the build uses the local values from `.env.local`.

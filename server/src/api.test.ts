@@ -3,15 +3,17 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createClient } from '@supabase/supabase-js'
 import { type Model, ModelError, type Reply, type ReplyRequest } from './agent/model.ts'
 import { call, memoryWorkspace, reply, say } from './agent/testing.ts'
+import { quotaResetsAt } from './agent/turn.ts'
 import { createApp } from './app.ts'
 import type { Box, Boxes } from './boxes.ts'
-import type { Publisher } from './cloudflare.ts'
+import { cloudflarePublisher, type Publisher } from './cloudflare.ts'
 import { limits as realLimits } from './limits.ts'
 import { createRunner, type LiveEvent } from './runner.ts'
 import { SlotsBusyError } from './sandbox.ts'
@@ -193,7 +195,7 @@ test('F22: 20 starts at once never overspend the balance or the daily cap', asyn
   assert.equal(results.filter((r) => 'error' in r && r.error === 'no_prompts').length, 17)
   assert.equal(await me.left(), 0)
 
-  const { data } = await admin.from('turns').select('prompts_used').gt('prompts_used', 0)
+  const { data } = await admin.from('turns').select('prompts_used').gt('prompts_used', 0).gte('created_at', new Date(quotaResetsAt().getTime() - 86_400_000).toISOString()) // since midnight Pacific, like the cap
   const rich = await user(20)
   const more = await Promise.all(Array.from({ length: 20 }, async () => (await admin.from('projects').insert({ user_id: rich.id, name: 'p' }).select('id').single()).data!.id))
   const capped = await Promise.all(more.map((id) => store.startTurn(rich.id, id, 'chat', { ...limits, promptsPerDay: data!.length + 2 })))
@@ -690,7 +692,8 @@ test('review: a restore that fails late, or is interrupted halfway, never become
   assert.ok('turn_id' in started)
   ;[...t.memory.all.values()][0]!['src/App.tsx'] = 'half replaced'
   await t.store.finishTurn(started.turn_id, 'interrupted', 'interrupted', true)
-  await t.json(me.token, 'POST', `/projects/${id}/preview`)
+  const restarted = await api(twoStep, { boxes: t.memory.boxes }) // only a restart interrupts a turn
+  await restarted.json(me.token, 'POST', `/projects/${id}/preview`)
   assert.deepEqual([...t.memory.all.values()], [{ 'src/App.tsx': 'v2' }])
   assert.equal((await t.settled(me.token, id)).versions.length, 2)
 })
@@ -811,3 +814,141 @@ test('review restart: a first publish that was interrupted is taken offline', as
   await t.runner.recover()
   assert.deepEqual([t.online.size, await t.store.publication(id)], [0, null])
 })
+
+// Second review, 2026-12-26.
+test('review: work from two bad turns in a row is recovered both times', async () => {
+  const me = await user()
+  const t = await api(twoStep)
+  const id = await built(t, me.token)
+  const files = () => [...t.memory.all.values()][0]!
+  const interrupted = async (during: () => unknown) => {
+    const started = await t.store.startTurn(me.id, id, 'chat', limits)
+    assert.ok('turn_id' in started)
+    await during()
+    await t.store.finishTurn(started.turn_id, 'interrupted', 'interrupted', true)
+  }
+  await interrupted(() => { files()['src/App.tsx'] = 'first' })
+  // The second turn opens the sandbox, which saves the first one's files, and is then cut off too.
+  await interrupted(async () => { await t.json(me.token, 'POST', `/projects/${id}/preview`); files()['src/App.tsx'] = 'second' })
+  await t.json(me.token, 'POST', `/projects/${id}/preview`)
+  assert.equal((await t.settled(me.token, id)).versions.length, 3)
+})
+
+test('review: after an interrupted restore, the sandbox is rebuilt once, not on every visit', async () => {
+  const me = await user()
+  const t = await api(twoStep)
+  const id = await built(t, me.token)
+  const started = await t.store.startTurn(me.id, id, 'restore', limits)
+  assert.ok('turn_id' in started)
+  await t.store.finishTurn(started.turn_id, 'interrupted', 'interrupted', true)
+  const urls = []
+  for (let i = 0; i < 2; i++) urls.push((await t.json(me.token, 'POST', `/projects/${id}/preview`)).body.url)
+  assert.equal(urls[0], urls[1])
+})
+
+test('review: a failed restore drops the sandbox even when the database is down', async () => {
+  const me = await user()
+  const real = createStore(url, secret)
+  let broken = false
+  const down = () => Promise.reject(new Error('database down'))
+  const t = await api((_, n) => (n % 2 === 0 ? write(`v${n}`) : reply(say('ok'))), { store: { addVersion: (v) => (broken ? down() : real.addVersion(v)), setSandbox: (id, box) => (broken ? down() : real.setSandbox(id, box)) } })
+  const id = await built(t, me.token)
+  let project = await chat(t, me.token, id)
+  broken = true
+  await t.json(me.token, 'POST', `/projects/${id}/restore`, { version_id: project.versions[0].id })
+  project = await t.settled(me.token, id)
+  broken = false
+  await t.json(me.token, 'POST', `/projects/${id}/preview`)
+  assert.deepEqual([...t.memory.all.values()], [{ 'src/App.tsx': 'v2' }])
+})
+
+test('review: restoring a version that is pruned meanwhile keeps its files', async () => {
+  const me = await user(20)
+  const t = await api((_, n) => (n % 2 === 0 ? write(`v${n}`) : reply(say('ok'))), { limits: { versionsKept: 2 } })
+  const id = await built(t, me.token)
+  const project = await chat(t, me.token, id)
+  const started = await t.store.startTurn(me.id, id, 'chat', limits)
+  assert.ok('turn_id' in started)
+  ;[...t.memory.all.values()][0]!['src/App.tsx'] = 'unsaved'
+  await t.store.finishTurn(started.turn_id, 'interrupted', 'interrupted', true)
+  await t.json(me.token, 'POST', `/projects/${id}/restore`, { version_id: project.versions[0].id })
+  await t.settled(me.token, id)
+  t.memory.all.clear()
+  assert.equal((await t.json(me.token, 'POST', `/projects/${id}/preview`)).status, 200)
+  assert.deepEqual([...t.memory.all.values()], [{ 'src/App.tsx': 'v0' }])
+})
+
+test('review: files that can never be saved do not lock the project, and are never published', async () => {
+  const me = await user(20)
+  const real = createStore(url, secret)
+  let full = false
+  const t = await api((_, n) => (n % 2 === 0 ? write(`v${n}`) : reply(say('ok'))), { store: { saveSnapshot: (path, bytes) => (full && new TextDecoder().decode(bytes).includes('v2') ? Promise.reject(new Error('too large')) : real.saveSnapshot(path, bytes)) } })
+  const id = await built(t, me.token)
+  full = true
+  const project = await chat(t, me.token, id)
+  assert.equal(project.turns.at(-1).error.code, 'save_failed')
+  assert.equal((await t.json(me.token, 'POST', `/projects/${id}/preview`)).status, 200)
+  await t.json(me.token, 'POST', `/projects/${id}/publish`, { name: uniqueName() })
+  assert.equal((await t.settled(me.token, id)).turns.at(-1).error.code, 'publish_failed')
+  assert.equal(t.online.size, 0)
+  await t.json(me.token, 'POST', `/projects/${id}/restore`, { version_id: project.versions[0].id })
+  assert.equal((await t.settled(me.token, id)).turns.at(-1).status, 'done')
+  assert.deepEqual([...t.memory.all.values()], [{ 'src/App.tsx': 'v0' }])
+})
+
+test('review: the model hears about a restore even if the next message failed to start', async () => {
+  const me = await user(20)
+  const memory = memoryBoxes()
+  let full = false
+  let seen = ''
+  const t = await api((request, n) => { seen = lastMessage(request); return n % 2 === 0 ? write(`v${n}`) : reply(say('ok')) }, { boxes: { ...memory.boxes, connect: (id, fresh) => (full ? Promise.reject(new SlotsBusyError()) : memory.boxes.connect(id, fresh)) } })
+  const id = await built(t, me.token)
+  const project = await chat(t, me.token, id)
+  await t.json(me.token, 'POST', `/projects/${id}/restore`, { version_id: project.versions[0].id })
+  await t.settled(me.token, id)
+  full = true
+  await chat(t, me.token, id)
+  full = false
+  await chat(t, me.token, id)
+  assert.match(seen, /restored an earlier version/)
+  await chat(t, me.token, id)
+  assert.doesNotMatch(seen, /restored an earlier version/)
+})
+
+test('review: a first turn cut off before any change leaves no blank version', async () => {
+  const me = await user()
+  const first = await api((request) => sleep(60_000, reply(), { signal: request.signal }))
+  const { project_id: id, turn_id } = (await first.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  await first.follow(me.token, turn_id, (event) => event.type === 'state' && event.state.preview !== null)
+  await first.store.finishTurn(turn_id, 'interrupted', 'interrupted', true)
+  const second = await api(twoStep, { boxes: first.memory.boxes })
+  await second.json(me.token, 'POST', `/projects/${id}/preview`)
+  assert.deepEqual((await second.settled(me.token, id)).versions, [])
+  first.runner.stop(turn_id)
+})
+
+test('review: a turn that could not be finished is finished once the database is back', async () => {
+  const me = await user()
+  const real = createStore(url, secret)
+  let failures = 4
+  const t = await api(twoStep, { store: { finishTurn: (...args) => (failures-- > 0 ? Promise.reject(new Error('database down')) : real.finishTurn(...args)) } })
+  const { project_id: id } = (await t.json(me.token, 'POST', '/projects', { message: 'x' })).body
+  for (let i = 0; i < 100 && failures > -1; i++) await sleep(100)
+  assert.equal((await t.settled(me.token, id)).turns[0].status, 'done')
+})
+
+test('review: a refusal from Cloudflare is not reported as a bad or signed-out request', async () => {
+  const me = await user()
+  const publisher = cloudflarePublisher({ accountId: 'x', token: 'x', api: (await refusing(401)).address })
+  const t = await api(twoStep, { publisher })
+  const id = await built(t, me.token)
+  await t.store.reserveName(id, `slug-${uniqueName()}`, (await t.settled(me.token, id)).current_version_id)
+  assert.deepEqual([(await t.json(me.token, 'DELETE', `/projects/${id}`)).status], [500])
+  await admin.from('publications').delete().eq('project_id', id)
+})
+async function refusing(status: number) {
+  const server = createServer((_, res) => void res.writeHead(status, { 'content-type': 'application/json' }).end('{"success":false,"errors":[]}')).listen(0)
+  await once(server, 'listening')
+  servers.push(server)
+  return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
+}

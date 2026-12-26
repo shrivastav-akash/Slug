@@ -56,6 +56,13 @@ test('rebuilds thought and tool steps from the stream, and stores nothing at Goo
   })
 })
 
+test('a reply that took two requests counts both for usage, but only the last for the conversation length', async () => {
+  await against([{ events: [created, completed('in_progress'), created, { event_type: 'step.start', index: 0, step: { type: 'model_output', content: [] } }, completed('completed')] }], async (reply) => {
+    const result = await reply()
+    assert.deepEqual([result.usage.input, result.context], [10, 10])
+  })
+})
+
 test('F4: an incomplete reply is reported as cut off, with no steps', async () => {
   await against([{ events: [...toolEvents('{"path":"a'), completed('incomplete')] }], async (reply) => {
     const result = await reply()

@@ -50,7 +50,7 @@ export function localWorkspace(root: string): Workspace {
   }
   const missing = (path: string) => (error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') throw new ToolError(`"${path}" doesn't exist. Use list_files to see what does.`)
-    if (error.code === 'EISDIR') throw new ToolError(`"${path}" is a folder.`)
+    if (['EISDIR', 'ERR_FS_EISDIR', 'ENOTDIR', 'EEXIST'].includes(error.code ?? '')) throw new ToolError(`"${path}" can't be used as a file. Use list_files to see the files.`)
     throw error
   }
 
@@ -67,14 +67,14 @@ export function localWorkspace(root: string): Workspace {
     read: async (path) => readFile(await locate(path), 'utf8').catch(missing(path)),
     async write(path, content) {
       const target = await locate(path)
-      await mkdir(dirname(target), { recursive: true })
-      await writeFile(target, content)
+      await mkdir(dirname(target), { recursive: true }).catch(missing(path))
+      await writeFile(target, content).catch(missing(path))
     },
     remove: async (path) => rm(await locate(path)).catch(missing(path)),
     async rename(from, to) {
       const [source, target] = [await locate(from), await locate(to)]
       if (existsSync(target)) throw new ToolError(`"${to}" already exists.`)
-      await mkdir(dirname(target), { recursive: true })
+      await mkdir(dirname(target), { recursive: true }).catch(missing(to))
       await rename(source, target).catch(missing(from))
     },
     async addPackages(names, signal) {

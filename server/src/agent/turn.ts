@@ -112,7 +112,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     replied = true
     used++
     emit({ type: 'usage', usage: reply.usage })
-    promptTokens = reply.usage.input + reply.usage.output + reply.usage.thought
+    promptTokens = reply.context
 
     if (reply.cutOff) {
       emit({ type: 'retry' })
@@ -144,9 +144,13 @@ async function summarize(options: TurnOptions, steps: Step[], signal: AbortSigna
     type: 'user_input',
     content: [{ type: 'text', text: '[Slug] This conversation is about to be replaced by a summary. Without calling any tools, write that summary for yourself in under 400 words: what the app does, how its files are organised, decisions and preferences the person expressed, and anything unfinished.' }],
   }
-  const reply = await replyWithRetries({ ...options, emit: (event) => event.type !== 'text' && options.emit(event) }, [...steps, question], signal)
-  options.emit({ type: 'usage', usage: reply.usage })
-  const written = reply.steps.flatMap((step) => (step.type === 'model_output' ? (step.content ?? []) : [])).map((part) => (part.type === 'text' ? part.text : '')).join('')
+  const reply = await replyWithRetries({ ...options, emit: (event) => event.type !== 'text' && options.emit(event) }, [...steps, question], signal).catch((error) => {
+    // Trying again would fail the same way, and the chat could never continue. The requests and the files are enough to go on.
+    if (error instanceof ModelError && (error.kind === 'blocked' || error.kind === 'invalid') && !signal.aborted) return null
+    throw error
+  })
+  if (reply) options.emit({ type: 'usage', usage: reply.usage })
+  const written = (reply?.steps ?? []).flatMap((step) => (step.type === 'model_output' ? (step.content ?? []) : [])).map((part) => (part.type === 'text' ? part.text : '')).join('')
   // The person's own words are copied, not summarised, so a poor summary can't lose a request.
   const earlier = steps.map(userText).find((text) => text.startsWith(REQUESTS))?.slice(REQUESTS.length).split(NOTES)[0] ?? ''
   const requests = steps.map(userText).filter((text) => text && !text.startsWith('[Slug]')).map((text) => `- ${text}`)

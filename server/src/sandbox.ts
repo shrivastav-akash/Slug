@@ -68,10 +68,10 @@ export type Snapshot = { hash: string; bytes: Uint8Array }
 export async function packFiles(sandbox: Sandbox): Promise<Snapshot> {
   const { code, output } = await exec(
     sandbox,
-    `mkdir -p ${WORK} && tar --exclude=./node_modules --exclude=./dist --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . | gzip -n > ${WORK}/snapshot.tar.gz && stat -c %s ${WORK}/snapshot.tar.gz`,
+    `set -o pipefail; mkdir -p ${WORK} && tar --exclude=./node_modules --exclude=./dist --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . | gzip -n > ${WORK}/snapshot.tar.gz && stat -c %s ${WORK}/snapshot.tar.gz`,
   )
   if (code !== 0) throw new Error(`Could not pack the project: ${output}`)
-  if (Number(output) > limits.snapshotBytes) throw new Error('The project is too large to save')
+  if (!(Number(output) <= limits.snapshotBytes)) throw new Error(`The project is too large to save: ${output}`)
   const bytes = await sandbox.files.read(`${WORK}/snapshot.tar.gz`, { format: 'bytes' })
   return { hash: createHash('sha256').update(bytes).digest('hex'), bytes }
 }
@@ -155,7 +155,7 @@ export function sandboxWorkspace(sandbox: Sandbox): Workspace {
       await sandbox.files.remove(at(path))
     },
     async rename(from, to) {
-      if (await sandbox.files.exists(at(to))) throw new ToolError(`"${to}" already exists.`)
+      if (await sandbox.files.exists(at(to)).catch(explain(to))) throw new ToolError(`"${to}" already exists.`)
       await sandbox.files.rename(at(from), at(to)).catch(explain(from))
     },
     async addPackages(names, signal) {

@@ -155,3 +155,11 @@ test('F43: when the summary fails, the message is kept', async () => {
   assert.deepEqual([result.status, result.code, result.replied], ['failed', 'model_quota', false])
   assert.match(JSON.stringify(conversation.steps.at(-1)), /do not lose me/)
 })
+
+test('F43: a history that the model refuses to summarise can still be continued', async () => {
+  const conversation = memoryConversation([{ type: 'user_input', content: [{ type: 'text', text: 'build a shop' }] }])
+  const { model, requests } = fakeModel([() => { throw new ModelError('blocked', 'x') }, reply(say('Done.'))])
+  const result = await runTurn({ model, workspace: memoryWorkspace(), conversation, limits, emit: () => {}, signal: new AbortController().signal, message: 'next', summarizeFirst: true })
+  assert.equal(result.status, 'done')
+  assert.match(JSON.stringify(requests[1]), /build a shop.*\(none\).*next/)
+})

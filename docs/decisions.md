@@ -4,6 +4,12 @@ _Newest first. Log the why, not just the what._
 
 Entries dated 2026-12-25 were made by claude-opus-5-6, from your instruction to keep this a portfolio project at almost zero cost, unless an entry says otherwise. You approved the plan on 2026-12-26.
 
+### 2026-12-26 · Deploy the API by hand
+- Context: Render runs the old and new server together for about a minute. The new one marks the old one's builds as interrupted.
+- Decision: turn automatic deploys off, and deploy when nobody is building.
+- Why: a setting instead of coordination code. Revisit if deploys become frequent.
+- Made by: claude-opus-5-6
+
 ### 2026-12-26 · The sandbox is dropped whenever its files are in doubt
 - Context: a restore can fail or be interrupted after some files were replaced.
 - Decision: delete the sandbox and rebuild from the current version, instead of trying to repair it.

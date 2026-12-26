@@ -30,18 +30,43 @@ export function writablePath(path: string): string {
   return clean
 }
 
-// Tailwind drops comments before it reads a directive's name, so "@plug/**/in" works too. Each comment
-// must end at its first "*/": a looser pattern would take forever on a long run of comments.
-const COMMENTS = String.raw`(?:/\*(?:[^*]|\*(?!/))*\*/)*`
-const LOADS_CODE = new RegExp(`@${COMMENTS}(?:${['plugin', 'config'].map((name) => [...name].join(COMMENTS)).join('|')})\\b`, 'i')
+/**
+ * Finds "@plugin" and "@config", also with comments inside, because Tailwind drops those before it reads the name.
+ * Looks up where each comment ends in advance, so the time taken grows only with the length of the text.
+ */
+function loadsCode(content: string): boolean {
+  const text = content.toLowerCase()
+  const end = text.length
+  const closes = new Uint32Array(end + 3).fill(end) // from here, where the next "*/" ends
+  const skip = new Uint32Array(end + 1).fill(end) // from here, where the text goes on after any comments
+  for (let i = end - 1; i >= 0; i--) {
+    closes[i] = text[i] === '*' && text[i + 1] === '/' ? i + 2 : closes[i + 1]!
+    skip[i] = text[i] === '/' && text[i + 1] === '*' ? skip[closes[i + 2]!]! : i
+  }
+  const names = (at: number, name: string) => {
+    for (const letter of name) {
+      at = skip[at]!
+      if (text[at++] !== letter) return false
+    }
+    return !/\w/.test(text[at] ?? '')
+  }
+  for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) if (names(at + 1, 'plugin') || names(at + 1, 'config')) return true
+  return false
+}
 
 /**
  * Tailwind's @plugin and @config load JavaScript while building, which would get around the allow-list.
  * Every file is checked, because CSS can @import a file with any ending, such as "./a.ts".
  */
-export function checkContent(content: string) {
-  if (LOADS_CODE.test(content)) {
+export function checkContent(path: string, content: string) {
+  if (loadsCode(content)) {
     throw new ToolError('@plugin and @config are not allowed. Use @theme and plain CSS instead.')
+  }
+  // Vite decodes style attributes and builds them as CSS, so "&#64;plugin" there would load code too.
+  if (!/\.html?$/i.test(path)) return
+  if (content.length > 20_000) throw new ToolError('An HTML file can hold up to 20,000 characters. Put the rest in src/.')
+  if (/style\s*=\s*("[^"]*&|'[^']*&|[^\s"'>]*&)/i.test(content)) {
+    throw new ToolError('A style attribute in HTML can\'t contain "&". Put the styles in a CSS file instead.')
   }
 }
 

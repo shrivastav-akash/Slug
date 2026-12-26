@@ -33,6 +33,8 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
   const live = new Map<string, Live>()
   /** Errors the browser reported since the files last changed. Written by untrusted code, so treat them as such. */
   const browserErrors = new Map<string, string[]>()
+  /** Sandboxes this process filled itself. A restore that a restart interrupted can't have touched them. */
+  const rebuilt = new Set<string>()
   const locks = new Map<string, Promise<unknown>>()
 
   /** One at a time per project, so two tabs opening a project can't build two sandboxes. */
@@ -93,13 +95,19 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
    * The sandbox is only recorded once its files are in place. Otherwise a failed restore would leave a blank
    * starter app that the next turn saves over the user's work.
    */
-  function openBox(projectId: string, fresh: boolean): Promise<{ box: Box; rebuilt: boolean }> {
+  function openBox(projectId: string, fresh: boolean, mustRecover = false): Promise<{ box: Box; rebuilt: boolean }> {
     return locked(projectId, async () => {
       const project = await store.project(projectId)
       if (!project) throw new Error('The project was deleted')
       const existing = project.sandbox_id ? await boxes.connect(project.sandbox_id, fresh) : null
       if (existing) {
-        if (await recoverFiles(project, existing)) return { box: existing, rebuilt: false }
+        const usable = await recoverFiles(project, existing).catch((error) => {
+          // Files that can't be saved, such as too many of them, must not lock the user out of the project.
+          if (mustRecover) throw error
+          console.error(`Unsaved work of ${projectId} was not recovered`, error)
+          return true
+        })
+        if (usable) return { box: existing, rebuilt: false }
         await boxes.kill(existing.id)
       }
       const box = await boxes.create()
@@ -107,6 +115,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
         const current = (await store.versions(projectId)).find(({ id }) => id === project.current_version_id)
         if (current) await box.unpack(await retry(() => store.loadSnapshot(current.snapshot_path)))
         await store.setSandbox(projectId, box.id)
+        rebuilt.add(box.id)
       } catch (error) {
         await boxes.kill(box.id).catch(() => {})
         throw error
@@ -120,25 +129,29 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
    * Returns false if a restore was interrupted: its files may be half replaced, so the sandbox can't be used.
    */
   async function recoverFiles(project: Project, box: Box): Promise<boolean> {
-    const newest = (await store.versions(project.id)).at(-1)
-    // Every turn since the newest version, not just the last: a later turn may have failed before it could save these files.
-    const unsaved = (await store.turns(project.id)).filter(
-      (turn) => (turn.status === 'interrupted' || turn.error_code === 'save_failed') && (!newest || Date.parse(turn.created_at) > Date.parse(newest.created_at)),
-    )
+    const [turns, versions] = await Promise.all([store.turns(project.id), store.versions(project.id)])
+    // Every turn after the last one with a version, not just the newest: a later turn may have failed before it could
+    // save these files. Dates can't be compared, because recovered work is saved during the turn that follows.
+    const saved = turns.findLastIndex((turn) => versions.some((version) => version.turn_id === turn.id))
+    const unsaved = turns.slice(saved + 1).filter((turn) => turn.status === 'interrupted' || turn.error_code === 'save_failed')
     const chat = unsaved.findLast((turn) => turn.kind === 'chat')
-    // Saved first by any restore that follows it, so an unsaved chat means that no restore touched the files.
+    // Without a version to compare with, make sure that something was changed. The blank starter isn't work.
+    if (chat && versions.length === 0 && !(await store.messages(project.id)).some(({ content }) => content.some((step) => step.type === 'function_call' && CHANGES.has(step.name)))) return true
+    // If a restore follows an unsaved chat, saving is the safe choice: it only adds a version.
     if (chat) await saveVersion(project.id, box, { turn: chat.id, label: 'Recovered work', passed: false })
-    return Boolean(chat) || !unsaved.some((turn) => turn.kind === 'restore')
+    return Boolean(chat) || rebuilt.has(box.id) || !unsaved.some((turn) => turn.kind === 'restore')
   }
 
   /** Things that happened to the files since the model last saw them. */
   function notesFor(turns: Turn[], rebuilt: boolean): string[] {
-    const lastChat = turns.findLastIndex((turn) => turn.kind === 'chat' && turn.status !== 'running')
+    // The last turn that surely reached the model. Repeating a note is harmless, and leaving one out is not.
+    const heard = turns.findLastIndex((turn) => turn.kind === 'chat' && (turn.status === 'done' || turn.status === 'stopped' || turn.error_code === 'save_failed'))
+    const since = turns.slice(heard + 1)
     const notes: string[] = []
-    if (turns.slice(lastChat + 1).some((turn) => turn.kind === 'restore' && turn.status === 'done')) {
+    if (since.some((turn) => turn.kind === 'restore' && turn.status === 'done')) {
       notes.push('[Slug] The user restored an earlier version since your last reply, so the files differ from this conversation. Read files before changing them.')
     }
-    if (turns[lastChat]?.status === 'interrupted' || (rebuilt && turns[lastChat]?.error_code === 'save_failed')) {
+    if (since.some((turn) => turn.kind === 'chat' && turn.status === 'interrupted') || (rebuilt && turns[heard]?.error_code === 'save_failed')) {
       notes.push(
         rebuilt
           ? '[Slug] Your last turn was interrupted and its file changes were lost. The project is back at the last saved version. Read files before changing them.'
@@ -164,13 +177,21 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     send(turn, { type: 'state', state: turn.state })
   }
 
+  /** Until this succeeds, the project is "busy" and the turn takes up a shared slot. */
+  async function finishLater(...ended: Parameters<Store['finishTurn']>) {
+    for (let delay = 3_000; ; delay = Math.min(delay * 2, 60_000)) {
+      await wait(delay)
+      if (await store.finishTurn(...ended).then(() => true, () => false)) return
+    }
+  }
+
   async function finish(turn: Live, { status, code, refund }: Outcome) {
     const { turnId } = turn.state
     try {
       await retry(() => store.finishTurn(turnId, status, code, refund))
     } catch (error) {
-      // The turn stays "running" in the database, and is settled when the API next starts.
-      console.error(`Turn ${turnId} could not be finished`, error)
+      console.error(`Turn ${turnId} could not be finished yet`, error)
+      void finishLater(turnId, status, code, refund)
     }
     live.delete(turnId)
     send(turn, { type: 'end', status, code })
@@ -254,7 +275,8 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
 
       const turns = await store.turns(project.id)
       const notes = notesFor(turns, rebuilt)
-      let summarizeFirst = turns.findLast((item) => item.kind === 'chat' && item.status !== 'running')?.error_code === 'too_long'
+      // A turn that failed in between didn't make the chat any shorter.
+      let summarizeFirst = turns.findLast((item) => item.kind === 'chat' && (item.status === 'done' || item.status === 'stopped'))?.error_code === 'too_long'
       const known = browserErrors.get(project.id)
       if (known) notes.push(`[Slug] The preview has reported errors since the last change. ${quoteErrors(known.join('\n\n'))}`)
       let result = await ask(state.message, notes)
@@ -301,11 +323,14 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
       update(turn, { phase: 'restoring', preview: box.url })
       try {
         await box.unpack(bytes)
+        // Again, because opening the sandbox may have saved recovered work and pruned this very version.
+        await retry(() => store.saveSnapshot(version.snapshot_path, bytes))
         await retry(() => store.addVersion({ project: project.id, turn: turn.state.turnId, label: version.label, path: version.snapshot_path, size: version.size_bytes, passed: version.checks_passed, restoredFrom: version.number }))
       } catch (error) {
         // The files are half replaced, or don't match any recorded version. Drop the sandbox, and the next one starts from the current version.
-        await store.setSandbox(project.id, null)
+        // Killing it is enough, because openBox() replaces one that is gone. It comes first, in case the database is down.
         await boxes.kill(box.id).catch(() => {})
+        await retry(() => store.setSandbox(project.id, null)).catch(() => {})
         throw error
       }
       browserErrors.delete(project.id)
@@ -322,7 +347,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
   async function runPublish(project: Project, turn: Live, worker: string, wasLive: boolean) {
     let outcome: Outcome = { status: 'failed', code: 'publish_failed', refund: true }
     try {
-      const { box } = await openBox(project.id, true)
+      const { box } = await openBox(project.id, true, true) // unsaved files must not go online under a saved version's name
       update(turn, { phase: 'building', preview: box.url })
       // Read after opening the sandbox, which may have saved recovered work as a newer version.
       const versionId = (await store.project(project.id))!.current_version_id!
@@ -393,7 +418,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
         if (publication) await withdraw(project.id, publication.worker_name)
         await store.finishTurn(turnId, 'done', null, false)
       } catch (error) {
-        await store.finishTurn(turnId, 'failed', 'publish_failed', true)
+        await store.finishTurn(turnId, 'failed', 'publish_failed', true).catch(() => void finishLater(turnId, 'failed', 'publish_failed', true))
         throw error
       }
     },

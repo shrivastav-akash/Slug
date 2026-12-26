@@ -43,7 +43,7 @@ In this order. Details for each are in [DEPLOY.md](../DEPLOY.md). Checked agains
 **3. Cloudflare**
 - [ ] Make a new token with **Workers Scripts: Edit** and **Cloudflare Pages: Edit**. The current one gets 403. Until then, leave `CLOUDFLARE_API_TOKEN` empty when running Slug: a refused upload keeps its reserved name, and that project can't be deleted
 
-**4. API (Render)**
+**4. API (Render)** (automatic deploys are off, so later updates need **Manual Deploy**, when nobody is building)
 - [ ] Create the account, choose **New → Blueprint**, pick the GitHub repository, and enter the secrets
 - [ ] Set `WEB_ORIGIN` to the web app's exact address, without a slash at the end
 
@@ -61,6 +61,7 @@ In this order. Details for each are in [DEPLOY.md](../DEPLOY.md). Checked agains
 - [ ] Publish a real app, and refresh a deep link in it (F39)
 
 **8. Decisions**
+- [ ] OK to stop giving a prompt back when the model already replied and files were kept? Today someone with a prompt could use failed turns to build for free. `constraints.md` protects these limits. Decide before inviting anyone
 - [ ] OK to change the login check in `store.ts`, so that a short Supabase outage isn't shown as "Your sign-in has expired"? `constraints.md` protects it
 - [ ] Read `constraints.md`, edit it, and remove the "Proposed" note
 - [ ] Look up the free daily request limit for Flash-Lite in AI Studio. The cap of 30 prompts a day needs about 180 requests
@@ -72,7 +73,7 @@ _Newest first. One short entry per session._
 
 ### 2026-12-26 · claude-opus-5-6 (review)
 
-- What changed: reviewed the whole project and fixed 19 bugs. See [the trail](bugs/2026-12-26-full-review.md).
+- What changed: reviewed the whole project twice, fixed 36 bugs, and pushed to GitHub. See [the trail](bugs/2026-12-26-full-review.md).
 - Why: user asked for a review, fixes, and a list of manual steps.
 - Left unfinished: the manual steps above.
 

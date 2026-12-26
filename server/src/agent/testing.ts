@@ -7,7 +7,7 @@ import type { Workspace } from './workspace.ts'
 let ids = 0
 export const call = (name: string, args: Record<string, unknown> = {}): Step => ({ type: 'function_call', id: `call-${++ids}`, name, arguments: args })
 export const say = (text: string): Step => ({ type: 'model_output', content: [{ type: 'text', text }] })
-export const reply = (...steps: Step[]): Reply => ({ steps, cutOff: false, usage: { input: 10, cached: 0, thought: 0, output: 5 } })
+export const reply = (...steps: Step[]): Reply => ({ steps, cutOff: false, usage: { input: 10, cached: 0, thought: 0, output: 5 }, context: 15 })
 
 /** Plays the script in order. A function entry can inspect the request or throw. */
 export function fakeModel(script: (Reply | ((request: ReplyRequest) => Reply | Promise<Reply>))[]) {

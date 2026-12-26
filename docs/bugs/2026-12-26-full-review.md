@@ -1,6 +1,6 @@
 # Bug: findings from the full project review
 
-_Opened 2026-12-26 · claude-opus-5-6 · Status: fixed, except the one under "Left open"_
+_Opened 2026-12-26 · claude-opus-5-6 · Status: fixed, except the two under "Left open"_
 
 One trail for the whole review, because the bugs were found and fixed together. Each has a test whose name starts with "review", unless noted.
 
@@ -28,8 +28,34 @@ One trail for the whole review, because the bugs were found and fixed together. 
 
 Also: the "waking up" wait now really stops after 100 seconds, a failed publish offers "Fix with Slug", and the "no prompts" box links to the example builds.
 
+## Second round
+`/code-review` and `/security-review` were run again on the pushed code. Some findings were gaps in the fixes above.
+
+| # | Symptom | Fix |
+|---|---|---|
+| 20 | Work was still lost after two bad turns in a row (gap in 3) | Turns are matched to versions by ID, not by time |
+| 21 | A failed restore kept its sandbox if the database was down (gap in 4) | The sandbox is deleted first |
+| 22 | Restoring the oldest version could lose its files to pruning | The snapshot is stored again |
+| 23 | Files that couldn't be saved locked the whole project | Only publishing is refused |
+| 24 | The model wasn't told about a restore if the next message failed | Notes go back to the last turn that reached the model |
+| 25 | A packing error could save an incomplete version | The command now fails if any part fails |
+| 26 | A short database outage left a project "busy" until a restart | Finishing is retried in the background |
+| 27 | Deploying could run two servers on one project | Automatic deploys are off in `render.yaml` |
+| 28 | A blank "Recovered work" version after an early interruption (gap in 7) | Skipped unless a file was changed |
+| 29 | A refusal from Cloudflare looked like an expired sign-in | It is reported as a server problem, and logged |
+| 30 | The `@plugin` check could freeze the server for over 40 seconds (caused by 12) | Rewritten to take time in proportion to the file |
+| 31 | An encoded `style` attribute in `index.html` got around the same check. Confirmed with a real build | Refused in HTML files, also when renaming |
+| 32 | A long reply could end a turn as "too long" too early | Only the last request counts |
+| 33 | A chat that the model refused to summarise was stuck | It continues with the copied requests |
+| 34 | Renaming onto a path inside a file ended the turn (gap in 2) | Explained to the model |
+| 35 | The secret check missed comments, `export` and spaces (gap in 19) | Node reads the files |
+| 36 | Example apps could send a form to another site | `form-action 'none'` |
+
+Not covered by an automatic test: 25, 27, 35 (tried by hand) and 36.
+
 ## Left open
+- **Free prompts:** a turn that fails after files were written still gives the prompt back, and the files are kept. Someone could trigger that on purpose, for example with a message that Google's filter blocks, to build without using prompts or the daily cap. The fix changes the refund rules in `TRD.md`, which `constraints.md` protects.
 - A short Supabase login outage shows "Your sign-in has expired" (`user()` in `store.ts`). `constraints.md` protects login checks, so this needs the user's OK.
 
 ## Rollback
-Revert the review commit. No database change was made.
+Revert the review commits. No database change was made.

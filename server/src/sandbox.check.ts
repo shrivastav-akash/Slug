@@ -50,6 +50,7 @@ try {
     await use('write_files', { files: [{ path: 'src/dir/a.ts', content: '' }] })
     assert.match((await use('write_files', { files: [{ path: 'src/dir', content: '' }] })).text, /can't be used as a file/)
     assert.match((await use('write_files', { files: [{ path: 'src/App.tsx/x.ts', content: '' }] })).text, /can't be used as a file/)
+    assert.match((await use('rename_file', { from: 'src/main.tsx', to: 'src/App.tsx/x.ts' })).text, /can't be used as a file/)
     assert.match((await use('delete_file', { path: 'src/dir' })).text, /is a folder/)
     assert.ok(!(await use('delete_file', { path: 'src/dir/a.ts' })).error)
   })

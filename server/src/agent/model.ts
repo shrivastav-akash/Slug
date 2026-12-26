@@ -7,7 +7,8 @@ export type FunctionResult = Extract<Step, { type: 'function_result' }>
 export type Tool = Extract<Interactions.Tool, { type: 'function' }>
 
 export type Usage = { input: number; cached: number; thought: number; output: number }
-export type Reply = { steps: Step[]; cutOff: boolean; usage: Usage }
+/** `context` is how long the conversation now is, in tokens. `usage` can be higher, because a long reply takes several requests. */
+export type Reply = { steps: Step[]; cutOff: boolean; usage: Usage; context: number }
 export type ReplyRequest = {
   system: string
   tools: Tool[]
@@ -102,6 +103,7 @@ export function geminiModel(options: { apiKey: string; model: string; thinking?:
     const steps: Step[] = []
     const argumentText = new Map<number, string>()
     const usage: Usage = { input: 0, cached: 0, thought: 0, output: 0 }
+    let context = 0
     let status = ''
     let offset = 0 // the SDK continues long replies in several "hops", each counting steps from 0
 
@@ -134,12 +136,13 @@ export function geminiModel(options: { apiKey: string; model: string; thinking?:
         usage.cached += count(u?.total_cached_tokens)
         usage.thought += count(u?.total_thought_tokens)
         usage.output += count(u?.total_output_tokens)
+        context = count(u?.total_input_tokens) + count(u?.total_thought_tokens) + count(u?.total_output_tokens)
       } else if (event.event_type === 'error') {
         throw new ModelError(classify(undefined, event.error), event.error?.message ?? 'The model stream failed')
       }
     }
 
-    if (status === 'incomplete') return { steps: [], cutOff: true, usage }
+    if (status === 'incomplete') return { steps: [], cutOff: true, usage, context }
     // Anything else means the connection dropped early. Nothing from it may be stored.
     if (status !== 'completed' && status !== 'requires_action') {
       throw new ModelError('busy', `The model reply ended early (${status || 'no status'})`)
@@ -155,7 +158,7 @@ export function geminiModel(options: { apiKey: string; model: string; thinking?:
     let bad = false
     JSON.stringify(steps, (_, value) => (typeof value === 'string' && (value.includes('\0') || !value.isWellFormed()) && (bad = true), value))
     if (bad) throw new ModelError('busy', 'The model sent characters that cannot be stored')
-    return { steps: steps.filter(Boolean), cutOff: false, usage }
+    return { steps: steps.filter(Boolean), cutOff: false, usage, context }
   }
 
   return { name: options.model, reply }

@@ -4,6 +4,8 @@ services:
     name: slug-api
     runtime: node
     plan: free
+    # A deploy runs two servers for about a minute, and the new one ends the old one's builds. Deploy by hand when nobody is building.
+    autoDeployTrigger: 'off'
     rootDir: server
     buildCommand: npm ci --omit=dev --ignore-scripts
     startCommand: npm start
