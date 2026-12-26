@@ -37,13 +37,24 @@ flowchart LR
 You need Node 24 or later, Docker, and keys for Gemini and E2B.
 
 ```sh
-cp .env.example .env              # add your keys
+cp .env.example .env              # add GEMINI_API_KEY and E2B_API_KEY
 npx supabase start                # local database and login
-npx supabase status -o env        # copy the URL and keys into .env.local
+npx supabase status -o env        # values for .env.local, below
 (cd server && npm ci && node --env-file=../.env src/build-template.ts)
 (cd server && npm run dev)        # http://localhost:3000
 (cd web && npm ci && npm run dev) # http://localhost:5173
+(cd server && npm run login)      # prints a sign-in link for this machine
 ```
+
+`.env.local` points Slug at the local database:
+
+| `.env.local` | From `supabase status` |
+|---|---|
+| `SUPABASE_URL` and `VITE_SUPABASE_URL` | `API_URL` |
+| `SUPABASE_SECRET_KEY` | `SECRET_KEY` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | `PUBLISHABLE_KEY` |
+
+Publishing also needs the two `CLOUDFLARE_` values in `.env`.
 
 To put it online, follow [DEPLOY.md](DEPLOY.md).
 

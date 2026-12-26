@@ -181,6 +181,14 @@ _Last updated: 2026-12-26 · claude-opus-5-6_
   - [x] The test prompts score at least as well as in 1b, and the known failures are fixed
 - Status: done 2026-12-26. 10 of 10 again, with 6 requests per prompt instead of 12, and 56,000 input tokens instead of 142,000. In the first run the recipe prompt failed on a typo, because the scoring script had no repair step. It passed when run again with one, without needing the repair
 
+## Review: whole project
+
+- Goal: find and fix flaws before going online.
+- Test checklist:
+  - [x] 19 bugs fixed, listed in [the bug trail](bugs/2026-12-26-full-review.md)
+  - [x] Unit, API, live sandbox and browser checks pass
+- Status: done 2026-12-26, with one login finding waiting for the user's OK
+
 ## Out of scope for now
 
 Supabase for generated apps, visual edits, GitHub sync, custom domains, private previews, payments, teams, dark mode.

@@ -15,13 +15,14 @@ test('uploads every file with its type, then makes it live as a single-page app'
     for await (const chunk of req) chunks.push(chunk)
     const body = Buffer.concat(chunks)
     seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization!, body })
-    const send = (status: number, result: unknown, success = true) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ success, result, errors: [] }))
+    const send = (status: number, result: unknown, success = true, errors: object[] = []) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ success, result, errors }))
     if (req.url!.endsWith('/assets-upload-session')) {
       hashes = Object.values(JSON.parse(body.toString()).manifest as Record<string, { hash: string }>).map(({ hash }) => hash)
       return send(200, { jwt: 'session', buckets: [hashes.slice(0, 2), hashes.slice(2)] })
     }
     if (req.url!.includes('/assets/upload')) return seen.filter((r) => r.url.includes('/assets/upload')).length === 2 ? send(201, { jwt: 'complete' }) : send(202, null)
     if (req.url!.endsWith('/workers/subdomain')) return send(200, { subdomain: 'me' })
+    if (req.url!.includes('unrouted')) return send(404, null, false, [{ code: 7003, message: 'Could not route' }])
     if (req.method === 'DELETE') return send(req.url!.includes('gone') ? 404 : 403, null, false)
     send(200, {})
   }).listen(0)
@@ -45,6 +46,7 @@ test('uploads every file with its type, then makes it live as a single-page app'
     assert.match(seen[3]!.body.toString(), /"jwt":"complete","config":\{"not_found_handling":"single-page-application"\}/)
     await publisher.remove('gone') // already deleted is fine
     await assert.rejects(publisher.remove('forbidden'), /403/)
+    await assert.rejects(publisher.remove('unrouted'), /7003/) // a wrong account ID, so the app may still be online
   } finally {
     server.close()
   }

@@ -4,9 +4,9 @@
 
 _Rewrite this section each time. Last updated: 2026-12-26 · claude-opus-5-6_
 
-- **State:** every phase is built and works on this machine. **Nothing is online yet**, and nothing has been pushed.
-- **Not proven, because it needs the accounts below:** publishing to Cloudflare, Google and GitHub sign-in, the hosted database, and Render (waking up, 5-minute streams, keep-alive).
-- **Next step:** the user provides the items below, then follow [DEPLOY.md](../DEPLOY.md) and tick what is left in phases 3d and 6a.
+- **State:** every phase is built and works on this machine. The code is on GitHub (`origin`, a public repository). **Nothing is online yet.**
+- **Not proven, because it needs the steps below:** publishing to Cloudflare, Google and GitHub sign-in, the hosted database, and Render (waking up, 5-minute streams, keep-alive).
+- **Next step:** the user works through "What you need to do", then tick what is left in phases 3d and 6a.
 - **Run it locally:** start Docker, run `npx supabase start`, then `npm run dev` in both `server/` and `web/`, and open http://localhost:5173. `.env.local` holds the local database settings and overrides `.env`.
 - **Tests:** in `server/`, `npm test` (no services), `npm run test:api` (local database), and the `*.check.ts` files (real E2B and Gemini, run by hand).
 - After changing `template/`, run `node --env-file=../.env src/build-template.ts` in `server/`.
@@ -26,24 +26,55 @@ _Rewrite this section each time. Last updated: 2026-12-26 · claude-opus-5-6_
   - `docs/` is in `.gitignore`, but files from the first commit are still tracked. New docs need `git add -f`.
   - `Slug.md` is the original idea, now in `docs/`. Where it differs, the other docs win.
 
-## Needed from the user
+## What you need to do
 
-These are all that stands between the current state and a live site.
+In this order. Details for each are in [DEPLOY.md](../DEPLOY.md). Checked against your accounts on 2026-12-26.
 
-- [ ] Set `BUILD_MODEL=gemini-3.5-flash-lite` and add `BUILD_THINKING=medium` in `.env`
-- [ ] Free daily request limit for Gemini 3.5 Flash-Lite, from AI Studio (sets the daily cap)
-- [ ] Database access for the hosted Supabase project, or paste the migration into its SQL editor (3a, live)
-- [ ] `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env` (3c, live)
-- [ ] Google sign-in in Supabase; only GitHub and email are on (3c)
-- [ ] A new Cloudflare token with **Workers Scripts: Edit** and **Cloudflare Pages: Edit**. The current one is read-only for Workers, and every change returns 403 (3d, 6a)
-- [ ] A GitHub repository and an OK to push, because Render deploys from one (3d)
-- [ ] Render account (3d)
+**1. Settings in `.env`** (Claude may not edit this file)
+- [ ] `BUILD_MODEL=gemini-3.5-flash-lite` (it still names a Claude model, so the API won't start with `.env` alone)
+- [ ] Add `BUILD_THINKING=medium`
+- [ ] Remove `ANTHROPIC_API_KEY`; nothing uses it
 
-Keys checked on 2026-12-26: Gemini, E2B, Supabase and Cloudflare all answer.
+**2. Database (Supabase)**
+- [ ] Run the three files in `supabase/migrations/`, oldest first, in the SQL editor. The hosted project has no tables yet
+- [ ] Turn on Google sign-in, which needs a Google OAuth client. GitHub is already on
+- [ ] Turn **off** Email sign-in. It is on, and Slug doesn't use it
+
+**3. Cloudflare**
+- [ ] Make a new token with **Workers Scripts: Edit** and **Cloudflare Pages: Edit**. The current one gets 403. Until then, leave `CLOUDFLARE_API_TOKEN` empty when running Slug: a refused upload keeps its reserved name, and that project can't be deleted
+
+**4. API (Render)**
+- [ ] Create the account, choose **New → Blueprint**, pick the GitHub repository, and enter the secrets
+- [ ] Set `WEB_ORIGIN` to the web app's exact address, without a slash at the end
+
+**5. Web app (Cloudflare Pages)**
+- [ ] Create `.env.production.local` with the live `VITE_API_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
+- [ ] Build, run `scripts/check-web-build.sh`, then deploy
+- [ ] In Supabase, set the site URL and redirect URL to the web app's address
+
+**6. Daily keep-alive**
+- [ ] Put the Render address in `keepalive/wrangler.jsonc`, then deploy it
+
+**7. After it is online**
+- [ ] Sign in once, then set your own `prompts_left` in the `profiles` table
+- [ ] Go through "Checks after deploying" in DEPLOY.md
+- [ ] Publish a real app, and refresh a deep link in it (F39)
+
+**8. Decisions**
+- [ ] OK to change the login check in `store.ts`, so that a short Supabase outage isn't shown as "Your sign-in has expired"? `constraints.md` protects it
+- [ ] Read `constraints.md`, edit it, and remove the "Proposed" note
+- [ ] Look up the free daily request limit for Flash-Lite in AI Studio. The cap of 30 prompts a day needs about 180 requests
+- [ ] Look at the ten test apps by eye. "Pass" only means that they build
 
 ## Session log
 
 _Newest first. One short entry per session._
+
+### 2026-12-26 · claude-opus-5-6 (review)
+
+- What changed: reviewed the whole project and fixed 19 bugs. See [the trail](bugs/2026-12-26-full-review.md).
+- Why: user asked for a review, fixes, and a list of manual steps.
+- Left unfinished: the manual steps above.
 
 ### 2026-12-26 · claude-opus-5-6
 

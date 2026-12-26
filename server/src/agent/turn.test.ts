@@ -132,3 +132,26 @@ test('F43: a long chat continues from a summary that keeps every request, even t
   assert.match(JSON.stringify(again.requests[1]), /- request 1\\n- request 2\\n- request 3\\n- request 4\\n/)
   assertAnswered(again.requests[1]!)
 })
+
+test('F43: a long request survives a summary word for word, and what had to be cut is admitted', async () => {
+  const long = `Build a planner. ${'It must keep every detail. '.repeat(100)}THE END`
+  const conversation = memoryConversation([{ type: 'user_input', content: [{ type: 'text', text: long }] }, say('ok')])
+  const { model, requests } = fakeModel([reply(say('A summary.')), reply(say('Done.'))])
+  const options = { model, workspace: memoryWorkspace(), conversation, limits, emit: () => {}, signal: new AbortController().signal }
+  await runTurn({ ...options, message: 'next', summarizeFirst: true }) // well under the token limit
+  assert.ok(JSON.stringify(requests[1]).includes(long))
+
+  const many = memoryConversation(Array.from({ length: 12 }, (_, n) => ({ type: 'user_input' as const, content: [{ type: 'text' as const, text: `${n} ${'x'.repeat(7_900)}` }] })))
+  const second = fakeModel([reply(say('A summary.')), reply(say('Done.'))])
+  await runTurn({ ...options, model: second.model, conversation: many, message: 'next', summarizeFirst: true })
+  const sent = JSON.stringify(second.requests[1])
+  assert.ok(sent.includes('[Earlier requests were cut') && sent.includes('11 xxx') && sent.length < 70_000)
+})
+
+test('F43: when the summary fails, the message is kept', async () => {
+  const conversation = memoryConversation([{ type: 'user_input', content: [{ type: 'text', text: 'old' }] }])
+  const { model } = fakeModel([() => { throw new ModelError('quota', 'x') }])
+  const result = await runTurn({ model, workspace: memoryWorkspace(), conversation, limits, emit: () => {}, signal: new AbortController().signal, message: 'do not lose me', summarizeFirst: true })
+  assert.deepEqual([result.status, result.code, result.replied], ['failed', 'model_quota', false])
+  assert.match(JSON.stringify(conversation.steps.at(-1)), /do not lose me/)
+})

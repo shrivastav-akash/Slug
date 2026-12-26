@@ -30,7 +30,7 @@ export function cloudflarePublisher({ accountId, token, api = 'https://api.cloud
     })
     const answer = await response.json().catch(() => null)
     if (!response.ok || answer?.success === false) {
-      throw Object.assign(new Error(`Cloudflare ${method} ${path}: ${response.status} ${JSON.stringify(answer?.errors ?? '')}`), { status: response.status })
+      throw Object.assign(new Error(`Cloudflare ${method} ${path}: ${response.status} ${JSON.stringify(answer?.errors ?? '')}`), { status: response.status, codes: (answer?.errors ?? []).map((error: { code?: number }) => error.code) })
     }
     return answer?.result
   }
@@ -66,7 +66,8 @@ export function cloudflarePublisher({ accountId, token, api = 'https://api.cloud
     },
     async remove(worker) {
       await send('DELETE', `/scripts/${worker}?force=true`).catch((error) => {
-        if (error.status !== 404) throw error
+        // 7003 is also a 404, but means that the account ID is wrong, so the app may still be online.
+        if (error.status !== 404 || error.codes.includes(7003)) throw error
       })
     },
   }

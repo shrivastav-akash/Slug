@@ -29,7 +29,7 @@ The browser talks to the API. The API is the only part that holds secrets. It ca
 | `add_packages(names)` | npm registry names only: no URLs, flags or paths. Runs with `--ignore-scripts` |
 | `get_errors` | Type check plus a full build, because the type check misses CSS mistakes. Browser errors are added by the check after each turn |
 
-- Tailwind's `@plugin` and `@config` are refused in written files, because they load JavaScript during a build.
+- Tailwind's `@plugin` and `@config` are refused in written files, also with comments inside the name, because they load JavaScript during a build. An npm package's own CSS isn't checked; the sandbox's limits contain that.
 - **Writable paths are an allow-list:** `src/**`, `public/**` and `index.html`. Config files run as code during a build, so the agent can't write them.
 - Paths are resolved first, then checked, so `..` and symlinks can't escape.
 - There is no general shell tool.
@@ -140,7 +140,7 @@ Each row is proved by a check with the same ID in [implementation-plan.md](imple
 | F41 | Published-app limit reached | Refuse with a clear message | 6a |
 | F45 | Users don't know Google may use free-tier prompts | Notice beside the first prompt box | 3c |
 | F42 | Credits run out or the backend is down during a visit | Static portfolio page, recorded builds and example apps still work. Example apps are generated code on Slug's own address, so a header puts each in a sandbox with no access to a visitor's sign-in | 6b |
-| F43 | Long chat passes the prompt limit | Above 70,000 tokens, the next message starts from a summary that keeps every request word for word. A single turn that grows past the limit stops with a message | 7 |
+| F43 | Long chat passes the prompt limit | Above 70,000 tokens, the next message starts from a summary that keeps the requests word for word, up to 40,000 characters together. The turn after a "too long" one always does this. A single turn that grows past the limit stops with a message | 7 |
 
 ## Data
 Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `.tar.gz` files in a private Storage bucket. They hold source files only.
@@ -184,5 +184,4 @@ Tables and access rules: [backend-schema.md](backend-schema.md). Snapshots are `
 - **Overload:** on 2026-12-26 Helium often returned 503 or took 15 to 50 seconds for a small reply. Flash-Lite took about 1 second.
 - **Per-minute limit:** the free tier allows 250,000 input tokens a minute on Flash-Lite. Three long turns at once can reach it; they then wait and continue.
 - Free plans can change. Each was checked on 2026-12-25.
-- Not yet verified:
-  - Cloudflare's free limits on scheduled Workers
+- Cloudflare's free plan allows 5 scheduled triggers per account. Slug uses one (checked in their docs on 2026-12-26).

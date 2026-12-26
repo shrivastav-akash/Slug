@@ -68,7 +68,7 @@ async function edit(workspace: Workspace, path: string, oldText: string, newText
   }
   // A replacer function, because "$&" and similar in new_text are special in a plain string.
   const updated = content.replace(oldText, () => newText)
-  checkContent(path, updated)
+  checkContent(updated)
   await workspace.write(path, updated)
   return `Edited ${path}.`
 }
@@ -96,7 +96,7 @@ async function execute(name: string, args: Record<string, unknown>, workspace: W
       const files = args.files.map((file) => {
         const path = writablePath(str(file ?? {}, 'path'))
         const content = str(file, 'content')
-        checkContent(path, content)
+        checkContent(content)
         return { path, content }
       })
       for (const { path, content } of files) await workspace.write(path, content)
@@ -111,8 +111,6 @@ async function execute(name: string, args: Record<string, unknown>, workspace: W
     }
     case 'rename_file': {
       const [from, to] = [writablePath(str(args, 'from')), writablePath(str(args, 'to'))]
-      // Checked again under the new name: text that is harmless in a .ts file may not be in a .css file.
-      checkContent(to, await workspace.read(from))
       await workspace.rename(from, to)
       return `Renamed ${from} to ${to}.`
     }

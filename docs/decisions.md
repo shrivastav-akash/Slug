@@ -4,6 +4,17 @@ _Newest first. Log the why, not just the what._
 
 Entries dated 2026-12-25 were made by claude-opus-5-6, from your instruction to keep this a portfolio project at almost zero cost, unless an entry says otherwise. You approved the plan on 2026-12-26.
 
+### 2026-12-26 · The sandbox is dropped whenever its files are in doubt
+- Context: a restore can fail or be interrupted after some files were replaced.
+- Decision: delete the sandbox and rebuild from the current version, instead of trying to repair it.
+- Why: saved versions are the source of truth. A rebuild takes seconds; saving half-replaced files would damage the project.
+- Made by: claude-opus-5-6
+
+### 2026-12-26 · Publishing is refused when Cloudflare isn't set up
+- Decision: refuse before a name is reserved, and never treat a missing setting as "already offline".
+- Why: forgetting a live app is worse than an error message.
+- Made by: claude-opus-5-6
+
 ### 2026-12-26 · Limits count prompts, not dollars
 - Context: Gemini's free tier has a request quota and no price, so dollar caps don't fit.
 - Decision: 0 prompts for new users, 30 a day for everyone together, 1 per chat turn. Given back when the failure isn't the user's.

@@ -13,6 +13,8 @@ export type TurnEvent =
   /** The reply failed partway and will be asked for again, so discard its text. */
   | { type: 'retry'; reason?: string }
   | { type: 'tool'; name: string; paths: string[] }
+  /** The tool has finished, so its changes are complete. */
+  | { type: 'tool_done'; name: string }
   | { type: 'usage'; usage: Usage }
 
 /** done: finished, or stopped at a cap. stopped: by the user. failed: not the user's fault. */
@@ -35,6 +37,8 @@ export type TurnOptions = {
   notes?: string[]
   emit: (event: TurnEvent) => void
   signal: AbortSignal
+  /** The last turn ended as too_long. The estimate below can miss that, because some languages use far more tokens per character. */
+  summarizeFirst?: boolean
   system?: string
   /** Waits before each retry. Tests shorten these. */
   retryDelays?: number[]
@@ -71,16 +75,16 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   await save(unansweredCalls(steps))
   // About four characters per token. Replaced by the real number after the first reply.
   const estimate = () => JSON.stringify(steps).length / 4
-  if (estimate() > limits.summarizeTokens) {
+  if (options.summarizeFirst || estimate() > limits.summarizeTokens) {
     try {
       const summary = await summarize(options, steps, signal)
       used++
       await conversation.restart(summary)
       steps.splice(0, steps.length, ...summary)
     } catch (error) {
-      if (signal.aborted) return aborted()
-      if (error instanceof ModelError) return end('failed', `model_${error.kind}`)
-      throw error
+      if (!signal.aborted && !(error instanceof ModelError)) throw error
+      await save([{ type: 'user_input', content: [{ type: 'text', text: options.message }] }]) // or the person would have to type it again
+      return signal.aborted ? aborted() : end('failed', `model_${(error as ModelError).kind}`)
     }
   }
   // Listing files was the model's first request in most chats, so it gets the list for free.
@@ -126,6 +130,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     for (const call of calls) {
       emit({ type: 'tool', name: call.name, paths: paths(call) })
       await save([await runTool(call, workspace, signal)])
+      emit({ type: 'tool_done', name: call.name })
     }
   }
   return end('done', 'step_limit')
@@ -144,10 +149,13 @@ async function summarize(options: TurnOptions, steps: Step[], signal: AbortSigna
   const written = reply.steps.flatMap((step) => (step.type === 'model_output' ? (step.content ?? []) : [])).map((part) => (part.type === 'text' ? part.text : '')).join('')
   // The person's own words are copied, not summarised, so a poor summary can't lose a request.
   const earlier = steps.map(userText).find((text) => text.startsWith(REQUESTS))?.slice(REQUESTS.length).split(NOTES)[0] ?? ''
-  const requests = steps.map(userText).filter((text) => text && !text.startsWith('[Slug]')).map((text) => `- ${storable(text.slice(0, 300))}`)
-  return [{ type: 'user_input', content: [{ type: 'text', text: `${REQUESTS}${[earlier.trim(), ...requests].filter(Boolean).join('\n').slice(-8_000).toWellFormed()}\n${NOTES}${written || '(none)'}` }] }]
+  const requests = steps.map(userText).filter((text) => text && !text.startsWith('[Slug]')).map((text) => `- ${text}`)
+  const asked = [earlier.trim(), ...requests].filter(Boolean).join('\n')
+  const kept = asked.length > MAX_REQUESTS ? `[Earlier requests were cut to save space.]\n${asked.slice(-MAX_REQUESTS)}` : asked
+  return [{ type: 'user_input', content: [{ type: 'text', text: `${REQUESTS}${storable(kept)}\n${NOTES}${written || '(none)'}` }] }]
 }
 const REQUESTS = '[Slug] The conversation so far was long, so this replaces it. Everything the person asked for, oldest first:\n'
+const MAX_REQUESTS = 40_000 // characters: at least the last five messages in full
 const NOTES = '\nYour notes about the project. Read files before changing them:\n'
 
 async function replyWithRetries(options: TurnOptions, steps: Step[], signal: AbortSignal): Promise<Reply> {

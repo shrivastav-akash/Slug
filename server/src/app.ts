@@ -20,7 +20,7 @@ class HttpError extends Error {
   }
 }
 
-const STATUS: Partial<Record<Code, number>> = { not_found: 404, blocked: 403, no_prompts: 403, busy: 409, slots: 503, daily_limit: 429 }
+const STATUS: Partial<Record<Code, number>> = { not_found: 404, blocked: 403, no_prompts: 403, busy: 409, slots: 503, publishing_off: 503, daily_limit: 429 }
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_000 }: { store: Store; runner: Runner; limits: Limits; webOrigin: string; heartbeatMs?: number }) {
@@ -140,6 +140,7 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
 
   app.post('/projects/:id/publish', async (req, res) => {
     const project = await owned(req, res)
+    if (!runner.canPublish) throw new HttpError(503, 'publishing_off')
     const version = (await store.versions(project.id)).find((item) => item.id === project.current_version_id)
     if (!version) throw new HttpError(409, 'nothing_to_publish')
     const existing = await store.publication(project.id)
@@ -161,7 +162,7 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
       await store.finishTurn(turnId, 'failed', error instanceof HttpError ? error.code : 'publish_failed', true)
       throw error
     }
-    runner.startPublish(project, turnId, worker, version)
+    runner.startPublish(project, turnId, worker, Boolean(existing?.url))
     res.status(201).json({ turn_id: turnId })
   })
   app.delete('/projects/:id/publish', async (req, res) => {
@@ -230,7 +231,7 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
     if (res.headersSent) return next(error)
     const code: Code = error instanceof HttpError ? error.code : error instanceof SlotsBusyError ? 'slots' : error.status && error.status < 500 ? 'bad_request' : 'internal'
     const status = error instanceof HttpError ? error.status : code === 'slots' ? 503 : (error.status ?? 500)
-    if (status >= 500 && code !== 'slots') console.error(error)
+    if (status >= 500 && code !== 'slots' && code !== 'publishing_off') console.error(error)
     res.status(status).json({ error: { code, message: codes[code] } })
   })
   return app

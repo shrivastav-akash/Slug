@@ -15,7 +15,7 @@ Everything here fits the free plans. Skip the payment method wherever it's optio
 From `server/`: `node --env-file=../.env src/build-template.ts`. Already done for the current key.
 
 ## 3. API (Render)
-1. Push the repository to GitHub. Check first that `git ls-files | grep .env` shows only `.env.example`.
+1. The repository is on GitHub. Before each push, check that `git ls-files | grep .env` shows only `.env.example`.
 2. In Render: **New → Blueprint**, choose the repository, and type in the secrets it asks for.
 3. `WEB_ORIGIN` is the web app's exact address, without a slash at the end.
 4. Open `https://<api>/health`. It should answer `{"ok":true}`.

@@ -30,9 +30,17 @@ export function writablePath(path: string): string {
   return clean
 }
 
-/** Tailwind's @plugin and @config load JavaScript while building, which would get around the allow-list. */
-export function checkContent(path: string, content: string) {
-  if (!/\.[cm]?[jt]sx?$/.test(path) && /@(plugin|config)\b/i.test(content)) {
+// Tailwind drops comments before it reads a directive's name, so "@plug/**/in" works too. Each comment
+// must end at its first "*/": a looser pattern would take forever on a long run of comments.
+const COMMENTS = String.raw`(?:/\*(?:[^*]|\*(?!/))*\*/)*`
+const LOADS_CODE = new RegExp(`@${COMMENTS}(?:${['plugin', 'config'].map((name) => [...name].join(COMMENTS)).join('|')})\\b`, 'i')
+
+/**
+ * Tailwind's @plugin and @config load JavaScript while building, which would get around the allow-list.
+ * Every file is checked, because CSS can @import a file with any ending, such as "./a.ts".
+ */
+export function checkContent(content: string) {
+  if (LOADS_CODE.test(content)) {
     throw new ToolError('@plugin and @config are not allowed. Use @theme and plain CSS instead.')
   }
 }

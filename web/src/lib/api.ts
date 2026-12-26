@@ -55,7 +55,7 @@ let lastAnswer = 0
 /** Waits for a sleeping server. Safe to repeat, unlike the request that follows. */
 async function wake() {
   if (Date.now() - lastAnswer < 5 * 60_000) return
-  for (let waited = 0; waited < 100_000; waited += 3_000) {
+  for (const start = Date.now(); Date.now() - start < 100_000; ) {
     const awake = await fetch(`${base}/health`, { signal: AbortSignal.timeout(20_000) }).then((response) => response.ok, () => false)
     if (awake) {
       lastAnswer = Date.now()

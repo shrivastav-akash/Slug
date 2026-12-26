@@ -10,7 +10,8 @@
     "start": "node src/index.ts",
     "check": "tsc --noEmit",
     "test": "node --test 'src/agent/*.test.ts'",
-    "test:api": "node --env-file=../.env.local --test 'src/*.test.ts'"
+    "test:api": "node --env-file=../.env.local --test 'src/*.test.ts'",
+    "login": "node --env-file=../.env.local src/dev-login.ts"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

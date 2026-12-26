@@ -133,6 +133,7 @@ export function createStore(url: string, secretKey: string) {
     async snapshotPaths(projectId: string): Promise<string[]> {
       return (await ok(files().list(projectId, { limit: 1_000 }))).map(({ name }) => `${projectId}/${name}`)
     },
+    setPassed: (id: string) => ok(db.from('versions').update({ checks_passed: true }).eq('id', id).select('id')),
     deleteVersion: (id: string) => ok(db.from('versions').delete().eq('id', id).select('id')),
     async publication(projectId: string): Promise<Publication | null> {
       return (await ok(db.from('publications').select('project_id, worker_name, version_id, url').eq('project_id', projectId)))[0] ?? null

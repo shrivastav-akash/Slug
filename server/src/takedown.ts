@@ -10,11 +10,13 @@ const publisher = cloudflarePublisher({ accountId: process.env.CLOUDFLARE_ACCOUN
 
 const worker = `slug-${name}`
 const publication = await store.publicationNamed(worker)
-await publisher.remove(worker)
-console.log(`${worker} is offline`)
-if (publication) {
-  const project = await store.project(publication.project_id)
-  await store.deletePublication(publication.project_id)
-  if (project) await store.blockUser(project.user_id)
+const project = publication && (await store.project(publication.project_id))
+// The owner first, so that they can't publish it again in between.
+if (project) {
+  await store.blockUser(project.user_id)
   console.log('Its owner is blocked')
 }
+// The row goes before the Worker: a publish that is running now finds it gone, and removes its own upload.
+if (publication) await store.deletePublication(publication.project_id)
+await publisher.remove(worker)
+console.log(`${worker} is offline`)

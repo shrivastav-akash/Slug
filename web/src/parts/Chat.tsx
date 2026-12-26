@@ -25,7 +25,7 @@ function Entries({ entries }: { entries: Entry[] }) {
 
 const TurnBlock = ({ message, children }: { message: string; children: ReactNode }) => (
   <article className="space-y-3 border-b border-rule px-4 py-5">
-    <h3 className="border-l-4 border-ink pl-3 font-semibold break-words whitespace-pre-wrap">{message}</h3>
+    {message && <h3 className="border-l-4 border-ink pl-3 font-semibold break-words whitespace-pre-wrap">{message}</h3>}
     {children}
   </article>
 )

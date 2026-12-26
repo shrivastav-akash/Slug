@@ -25,6 +25,7 @@ export const codes = {
   name_invalid: 'Use 3 to 40 lowercase letters, numbers and single hyphens. Start and end with a letter or number.',
   name_reserved: "That name isn't available, because it could be mistaken for an official page. Choose another.",
   name_taken: 'That name is taken. Choose another.',
+  publishing_off: "Publishing isn't set up on this copy of Slug.",
   nothing_to_publish: 'There is no finished version to publish yet.',
   apps_full: "Slug has reached its limit of published apps. Unpublish one of yours, or ask Slug's owner.",
   build_failed: 'The build failed, so nothing was published and any live app is unchanged. Ask Slug to fix the errors, then publish again.',

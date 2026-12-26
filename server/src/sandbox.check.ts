@@ -45,6 +45,14 @@ try {
     assert.ok((await use('delete_file', { path: 'src/b.ts' })).error)
     assert.match((await use('read_file', { path: 'src/none.ts' })).text, /doesn't exist/)
   })
+  await check('mistaken paths are explained to the model, not thrown', async () => {
+    for (const path of ['src', 'src/App.tsx/x.ts']) assert.match((await use('read_file', { path })).text, /can't be used as a file/, path)
+    await use('write_files', { files: [{ path: 'src/dir/a.ts', content: '' }] })
+    assert.match((await use('write_files', { files: [{ path: 'src/dir', content: '' }] })).text, /can't be used as a file/)
+    assert.match((await use('write_files', { files: [{ path: 'src/App.tsx/x.ts', content: '' }] })).text, /can't be used as a file/)
+    assert.match((await use('delete_file', { path: 'src/dir' })).text, /is a folder/)
+    assert.ok(!(await use('delete_file', { path: 'src/dir/a.ts' })).error)
+  })
   await check('F12: a server on localhost is not reachable from outside', async () => {
     await sandbox.commands.run("node -e \"require('http').createServer((q,s)=>s.end('inside')).listen(4000,'127.0.0.1')\"", { background: true })
     await sleep(1_000)

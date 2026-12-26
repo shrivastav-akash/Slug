@@ -19,7 +19,9 @@ The parts around it, in `server/src/`:
 
 **Restore:** `runRestore()` in `runner.ts` replaces the files with an old snapshot, then `addVersion()` records them as the newest version. `prune()` removes the oldest versions past the limit.
 
-**Publish:** `app.ts` starts a `publish` turn and reserves the name. `runPublish()` calls `buildFiles()` in `sandbox.ts`, then `deploy()` in `cloudflare.ts`, then records the address. A first publish that fails gives the name back.
+**Recovery:** `openBox()` calls `recoverFiles()`. Files from an unsaved chat turn become a "Recovered work" version. After an interrupted restore, the sandbox is deleted and rebuilt.
+
+**Publish:** `app.ts` refuses if Cloudflare isn't set up, starts a `publish` turn and reserves the name. `runPublish()` calls `buildFiles()` in `sandbox.ts`, then `deploy()` in `cloudflare.ts`, then records the address. A first publish that fails gives the name back.
 
 **Delete a project:** `deleteProject()` hides it, then `cleanUp()` removes its Worker, sandbox, snapshots and row. A clean-up that fails is repeated at the next start.
 
@@ -50,7 +52,7 @@ Failure handling: every exit, including Stop and errors, goes through step 8. If
 
 ## The API starts up
 1. Find turns still marked running.
-2. Mark each one interrupted through `finish_turn`, which gives the prompt back.
+2. Mark each one interrupted through `finish_turn`, which gives the prompt back. Take a first publish that never recorded its address offline.
 3. When the project is next opened:
    - If the sandbox is alive, save its files as a "recovered" version.
    - If it's gone, rebuild from the last version and tell the agent in the next message.

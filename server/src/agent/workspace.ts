@@ -60,7 +60,8 @@ export function localWorkspace(root: string): Workspace {
       return entries
         .filter((entry) => entry.isFile())
         .map((entry) => relative(root, join(entry.parentPath, entry.name)))
-        .filter((path) => !/(^|\/)(node_modules|dist|\.git)\//.test(path))
+        // The same paths that cleanPath() refuses to read, because search_files reads everything listed here.
+        .filter((path) => !/(^|\/)((node_modules|dist|\.git)\/|\.env)/.test(path))
         .sort()
     },
     read: async (path) => readFile(await locate(path), 'utf8').catch(missing(path)),

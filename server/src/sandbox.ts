@@ -1,6 +1,6 @@
 // The E2B sandbox: a disposable Linux machine that holds one project and serves its live preview.
 import { createHash } from 'node:crypto'
-import { CommandExitError, FileNotFoundError, GuestUnresponsiveError, Sandbox, SandboxNotFoundError } from 'e2b'
+import { CommandExitError, FileNotFoundError, FileType, GuestUnresponsiveError, InvalidArgumentError, Sandbox, SandboxNotFoundError, TimeoutError } from 'e2b'
 import { ToolError } from './agent/paths.ts'
 import type { Workspace } from './agent/workspace.ts'
 import type { AppFiles } from './cloudflare.ts'
@@ -132,8 +132,14 @@ export async function exec(sandbox: Sandbox, command: string, options: { timeout
  */
 export function sandboxWorkspace(sandbox: Sandbox): Workspace {
   const at = (path: string) => `${APP}/${path}`
-  const missing = (path: string) => (error: unknown) => {
+  /** Turns mistakes in a path into answers for the model. Anything else would end the turn. */
+  const explain = (path: string) => (error: unknown): never => {
     if (error instanceof FileNotFoundError) throw new ToolError(`"${path}" doesn't exist. Use list_files to see what does.`)
+    if (error instanceof InvalidArgumentError || (error instanceof Error && /not a directory|path is a file/.test(error.message))) throw new ToolError(`"${path}" can't be used as a file. Use list_files to see the files.`)
+    throw error
+  }
+  const tooSlow = (signal: AbortSignal, what: string) => (error: unknown): never => {
+    if (error instanceof TimeoutError && !signal.aborted) throw new ToolError(`${what} took too long and was stopped.`)
     throw error
   }
   return {
@@ -141,25 +147,26 @@ export function sandboxWorkspace(sandbox: Sandbox): Workspace {
       const { output } = await exec(sandbox, String.raw`find . -type f -not -path './node_modules/*' -not -path './dist/*' -printf '%P\n' | sort`)
       return output.split('\n').filter(Boolean)
     },
-    read: (path) => sandbox.files.read(at(path)).catch(missing(path)),
-    write: async (path, content) => void (await sandbox.files.write(at(path), content)),
+    read: (path) => sandbox.files.read(at(path)).catch(explain(path)),
+    write: async (path, content) => void (await sandbox.files.write(at(path), content).catch(explain(path))),
     async remove(path) {
-      if (!(await sandbox.files.exists(at(path)))) throw new ToolError(`"${path}" doesn't exist.`)
+      const { type } = await sandbox.files.getInfo(at(path)).catch(explain(path))
+      if (type === FileType.DIR) throw new ToolError(`"${path}" is a folder. Delete its files one at a time.`)
       await sandbox.files.remove(at(path))
     },
     async rename(from, to) {
       if (await sandbox.files.exists(at(to))) throw new ToolError(`"${to}" already exists.`)
-      await sandbox.files.rename(at(from), at(to)).catch(missing(from))
+      await sandbox.files.rename(at(from), at(to)).catch(explain(from))
     },
     async addPackages(names, signal) {
       // checkPackages() allows no character that a shell would treat specially.
-      const { code, output } = await exec(sandbox, `npm install --ignore-scripts --no-audit --no-fund -- ${names.join(' ')}`, { timeoutMs: 120_000, signal })
+      const { code, output } = await exec(sandbox, `npm install --ignore-scripts --no-audit --no-fund -- ${names.join(' ')}`, { timeoutMs: 120_000, signal }).catch(tooSlow(signal, 'The installation'))
       if (code !== 0) throw new ToolError(`npm could not add these packages:\n${output.slice(-2_000)}`)
       return `Added ${names.join(', ')}.`
     },
     async errors(signal) {
       // The type check misses CSS mistakes, so a full build runs too. It goes outside the project to keep Vite's watcher quiet.
-      const { code, output } = await exec(sandbox, 'npx --no-install tsc -b --pretty false && npx --no-install vite build --outDir /tmp/check --emptyOutDir --logLevel warn', { timeoutMs: 90_000, signal })
+      const { code, output } = await exec(sandbox, 'npx --no-install tsc -b --pretty false && npx --no-install vite build --outDir /tmp/check --emptyOutDir --logLevel warn', { timeoutMs: 90_000, signal }).catch(tooSlow(signal, 'The check'))
       return code === 0 ? '' : output
     },
   }

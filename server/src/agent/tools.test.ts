@@ -36,12 +36,14 @@ test('F6: paths outside the allow-list are refused', async () => {
   assert.ok(!(await use(workspace, 'write_files', { files: [{ path: './src/deep/b.ts', content: '' }] })).error)
 })
 
-test('F6: Tailwind directives that load code are refused, including by renaming', async () => {
-  const workspace = memoryWorkspace({ 'src/a.ts': '// @plugin "./x.js"', 'src/b.css': 'a{}' })
-  assert.ok((await use(workspace, 'write_files', { files: [{ path: 'src/c.css', content: '@plugin "./x.js";' }] })).error)
-  assert.ok((await use(workspace, 'write_files', { files: [{ path: 'index.html', content: '<style>@config "./x.js"</style>' }] })).error)
+test('F6: Tailwind directives that load code are refused in every kind of file', async () => {
+  const workspace = memoryWorkspace({ 'src/b.css': 'a{}' })
+  // CSS can import any of these, so the ending doesn't matter. This got through until 2026-12-26.
+  for (const path of ['src/c.css', 'src/a.ts', 'src/a.tsx', 'src/a.txt', 'public/a', 'index.html']) {
+    // Tailwind drops comments before it reads the name, so "@plug/**/in" loads code too.
+    for (const content of ['@plugin "./x.js";', '/* */ @config "./x.js"', '@plug/**/in "./x.js";', '@/*a*//* * */c/**/onfig "./x.js"']) assert.ok((await use(workspace, 'write_files', { files: [{ path, content }] })).error, path)
+  }
   assert.ok((await use(workspace, 'edit_file', { path: 'src/b.css', old_text: 'a{}', new_text: '@config "x";' })).error)
-  assert.ok((await use(workspace, 'rename_file', { from: 'src/a.ts', to: 'src/a.css' })).error)
 })
 
 test('F6: one refused file means none are written', async () => {
@@ -66,6 +68,8 @@ test('F6: links are refused on a real disk', async () => {
   assert.ok(!(await use(workspace, 'write_files', { files: [{ path: 'src/new/a.ts', content: 'x' }] })).error)
   assert.equal((await use(workspace, 'read_file', { path: 'src/new/a.ts' })).text, 'x')
   assert.match((await use(workspace, 'read_file', { path: 'src/none.ts' })).text, /doesn't exist/)
+  await writeFile(join(root, '.env.local'), 'KEY=very-secret')
+  assert.doesNotMatch((await use(workspace, 'search_files', { query: 'key' })).text + (await use(workspace, 'list_files', {})).text, /secret|\.env/)
 })
 
 test('F13: only plain package names are accepted', async () => {

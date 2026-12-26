@@ -63,7 +63,7 @@ export function Projects() {
           {me?.prompts_left === 0 ? (
             <div className="border border-ink bg-layout p-4">
               <p className="font-semibold">You have no prompts left.</p>
-              <p>Building is by invitation. Ask the person who shared Slug with you for some prompts.</p>
+              <p>Building is by invitation. Ask the person who shared Slug with you for some prompts, or <a {...linkTo('/')} className="font-semibold underline">watch three real builds</a>.</p>
             </div>
           ) : (
             <>

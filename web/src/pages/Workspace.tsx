@@ -158,7 +158,8 @@ export function Workspace({ id }: { id: string }) {
   }
 
   const current = project.versions.find((version) => version.id === project.current_version_id)
-  const broken = appError || current?.checks_passed === false
+  const buildFailed = project.turns.at(-1)?.error?.code === 'build_failed' // the last publish
+  const broken = appError || buildFailed || current?.checks_passed === false
   const shown = (name: Tab) => (tab === name ? 'flex' : 'hidden')
   return (
     <div className="flex h-svh flex-col">
@@ -195,7 +196,7 @@ export function Workspace({ id }: { id: string }) {
               <>
                 {broken && (
                   <div className="flex items-center justify-between gap-3 border-l-4 border-correction bg-proof py-2 pr-2 pl-3">
-                    <p>{appError ? 'The preview reported an error.' : 'This version still has errors.'}</p>
+                    <p>{appError ? 'The preview reported an error.' : buildFailed ? "The app couldn't be built for publishing." : 'This version still has errors.'}</p>
                     <Button onClick={() => void send('Fix the errors in the app').catch(() => {})}>Fix with Slug</Button>
                   </div>
                 )}

@@ -1,4 +1,5 @@
 // Runs turns in the background, so a closed tab or a lost connection never stops the work.
+import { unansweredCalls } from './agent/conversation.ts'
 import type { Model, Usage } from './agent/model.ts'
 import { quoteErrors, repairMessage } from './agent/repair.ts'
 import { runTurn, type TurnResult } from './agent/turn.ts'
@@ -28,7 +29,7 @@ type Outcome = { status: TurnStatus; code: Code | null; refund: boolean }
 
 export type Runner = ReturnType<typeof createRunner>
 
-export function createRunner({ store, boxes, model, publisher, limits, retryDelays }: { store: Store; boxes: Boxes; model: Model; publisher: Publisher; limits: Limits; retryDelays?: number[] }) {
+export function createRunner({ store, boxes, model, publisher, limits, retryDelays }: { store: Store; boxes: Boxes; model: Model; /** Null when Cloudflare isn't set up. */ publisher: Publisher | null; limits: Limits; retryDelays?: number[] }) {
   const live = new Map<string, Live>()
   /** Errors the browser reported since the files last changed. Written by untrusted code, so treat them as such. */
   const browserErrors = new Map<string, string[]>()
@@ -53,13 +54,17 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     }
   }
 
-  /** Saves the files as a new version, unless nothing has changed since the current one. */
+  /** Saves the files as a new version. If nothing has changed since the current one, a passed check clears its "has errors" mark. */
   async function saveVersion(projectId: string, box: Box, version: { turn: string | null; label: string; passed: boolean }) {
     const { hash, bytes } = await retry(() => box.pack())
     const path = `${projectId}/${hash}.tar.gz`
     const project = await store.project(projectId)
     const current = (await store.versions(projectId)).find(({ id }) => id === project?.current_version_id)
-    if (current?.snapshot_path === path) return
+    if (current?.snapshot_path === path) {
+      // Only ever clears the mark: a check that timed out says nothing new about files that passed before.
+      if (version.passed && !current.checks_passed) await retry(() => store.setPassed(current.id))
+      return
+    }
     await retry(() => store.saveSnapshot(path, bytes))
     await retry(() => store.addVersion({ project: projectId, path, size: bytes.length, ...version }))
     await prune(projectId)
@@ -94,8 +99,8 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
       if (!project) throw new Error('The project was deleted')
       const existing = project.sandbox_id ? await boxes.connect(project.sandbox_id, fresh) : null
       if (existing) {
-        await recoverFiles(project, existing)
-        return { box: existing, rebuilt: false }
+        if (await recoverFiles(project, existing)) return { box: existing, rebuilt: false }
+        await boxes.kill(existing.id)
       }
       const box = await boxes.create()
       try {
@@ -110,14 +115,20 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     })
   }
 
-  const lastEnded = (turns: Turn[]) => turns.findLast((turn) => turn.status !== 'running')
-
-  /** If the last turn ended without saving, its files exist only in the sandbox. Save them now. */
-  async function recoverFiles(project: Project, box: Box) {
-    const last = lastEnded(await store.turns(project.id))
-    if (!last || (last.status !== 'interrupted' && last.error_code !== 'save_failed')) return
-    if ((await store.versions(project.id)).some((version) => version.turn_id === last.id)) return
-    await saveVersion(project.id, box, { turn: last.id, label: 'Recovered work', passed: false })
+  /**
+   * If a chat turn ended without saving, its files exist only in the sandbox, so save them now.
+   * Returns false if a restore was interrupted: its files may be half replaced, so the sandbox can't be used.
+   */
+  async function recoverFiles(project: Project, box: Box): Promise<boolean> {
+    const newest = (await store.versions(project.id)).at(-1)
+    // Every turn since the newest version, not just the last: a later turn may have failed before it could save these files.
+    const unsaved = (await store.turns(project.id)).filter(
+      (turn) => (turn.status === 'interrupted' || turn.error_code === 'save_failed') && (!newest || Date.parse(turn.created_at) > Date.parse(newest.created_at)),
+    )
+    const chat = unsaved.findLast((turn) => turn.kind === 'chat')
+    // Saved first by any restore that follows it, so an unsaved chat means that no restore touched the files.
+    if (chat) await saveVersion(project.id, box, { turn: chat.id, label: 'Recovered work', passed: false })
+    return Boolean(chat) || !unsaved.some((turn) => turn.kind === 'restore')
   }
 
   /** Things that happened to the files since the model last saw them. */
@@ -127,7 +138,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     if (turns.slice(lastChat + 1).some((turn) => turn.kind === 'restore' && turn.status === 'done')) {
       notes.push('[Slug] The user restored an earlier version since your last reply, so the files differ from this conversation. Read files before changing them.')
     }
-    if (turns[lastChat]?.status === 'interrupted') {
+    if (turns[lastChat]?.status === 'interrupted' || (rebuilt && turns[lastChat]?.error_code === 'save_failed')) {
       notes.push(
         rebuilt
           ? '[Slug] Your last turn was interrupted and its file changes were lost. The project is back at the last saved version. Read files before changing them.'
@@ -174,6 +185,13 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     return (browserErrors.get(projectId) ?? []).join('\n\n')
   }
 
+  /** A turn that fails before the model is asked would otherwise lose what the user typed. */
+  async function keepMessage(projectId: string, { turnId, message }: LiveState) {
+    const conversation = store.conversation(projectId, turnId)
+    const note = '[Slug] Slug could not start on this message, so nothing was done about it.'
+    await conversation.append([...unansweredCalls(await conversation.load()), { type: 'user_input', content: [message, note].map((text) => ({ type: 'text' as const, text })) }])
+  }
+
   async function runChat(project: Project, turn: Live) {
     const { state, stop } = turn
     let outcome: Outcome = { status: 'failed', code: 'internal', refund: true }
@@ -189,6 +207,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
       let steps = 0
       let replied = false
       const ask = async (message: string, notes: string[]): Promise<TurnResult> => {
+        let writing = false // whether the last entry is text from the reply that is arriving now
         const result = await runTurn({
           model,
           workspace: box.workspace,
@@ -196,36 +215,54 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
           limits: { ...limits, stepsPerTurn: limits.stepsPerTurn - steps, turnMs: Math.max(1, deadline - Date.now()) },
           message,
           notes,
+          summarizeFirst,
           signal: stop.signal,
           retryDelays,
           emit: (event) => {
             const last = state.entries.at(-1)
             if (state.waiting && event.type !== 'retry') update(turn, { waiting: false })
             if (event.type === 'text') {
-              if (last?.type === 'text') last.text += event.text
-              else state.entries.push({ type: 'text', text: event.text })
-              send(turn, { type: 'text', text: event.text })
+              if (writing && last?.type === 'text') {
+                last.text += event.text
+                send(turn, { type: 'text', text: event.text })
+              } else {
+                state.entries.push({ type: 'text', text: event.text })
+                update(turn)
+              }
+              writing = true
             } else if (event.type === 'retry') {
-              if (last?.type === 'text') state.entries.pop()
+              if (writing) state.entries.pop()
+              writing = false
               update(turn, { waiting: true })
             } else if (event.type === 'tool') {
-              if (CHANGES.has(event.name)) browserErrors.delete(project.id)
+              writing = false
               state.entries.push({ type: 'tool', name: event.name, paths: event.paths })
               update(turn)
+            } else if (event.type === 'tool_done') {
+              // Now, not when it started: the preview also reports errors while files are half written.
+              if (CHANGES.has(event.name)) { browserErrors.delete(project.id); update(turn) }
             } else {
               saveUsage(project.user_id, state.turnId, event.usage)
             }
           },
         })
+        summarizeFirst = false // only for the first message of this turn, not its repairs
         steps += result.steps
         replied ||= result.replied
         return result
       }
 
-      const notes = notesFor(await store.turns(project.id), rebuilt)
+      const turns = await store.turns(project.id)
+      const notes = notesFor(turns, rebuilt)
+      let summarizeFirst = turns.findLast((item) => item.kind === 'chat' && item.status !== 'running')?.error_code === 'too_long'
       const known = browserErrors.get(project.id)
       if (known) notes.push(`[Slug] The preview has reported errors since the last change. ${quoteErrors(known.join('\n\n'))}`)
       let result = await ask(state.message, notes)
+      if (!replied) {
+        // Nothing was changed, so there is nothing to check or save. On a first turn that would be the blank starter app.
+        outcome = { status: result.status, code: result.code ?? null, refund: true }
+        return
+      }
       update(turn, { phase: 'checking' })
       let errors = await findErrors(project.id, turn, box)
 
@@ -248,6 +285,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
         // Once the sandbox is open its files are still there, and recoverFiles() saves them next time.
         outcome = { status: 'failed', code: opened ? 'save_failed' : 'internal', refund: true }
       }
+      if (!opened) await keepMessage(project.id, state).catch((error) => console.error(`The message of turn ${state.turnId} was not kept`, error))
     } finally {
       clearInterval(keepAwake)
       await finish(turn, outcome)
@@ -263,14 +301,14 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
       update(turn, { phase: 'restoring', preview: box.url })
       try {
         await box.unpack(bytes)
+        await retry(() => store.addVersion({ project: project.id, turn: turn.state.turnId, label: version.label, path: version.snapshot_path, size: version.size_bytes, passed: version.checks_passed, restoredFrom: version.number }))
       } catch (error) {
-        // The files may be half replaced. Drop the sandbox, and the next one starts from the current version.
+        // The files are half replaced, or don't match any recorded version. Drop the sandbox, and the next one starts from the current version.
         await store.setSandbox(project.id, null)
         await boxes.kill(box.id).catch(() => {})
         throw error
       }
       browserErrors.delete(project.id)
-      await retry(() => store.addVersion({ project: project.id, turn: turn.state.turnId, label: version.label, path: version.snapshot_path, size: version.size_bytes, passed: version.checks_passed, restoredFrom: version.number }))
       await prune(project.id)
       outcome = { status: 'done', code: null, refund: false }
     } catch (error) {
@@ -281,18 +319,24 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     }
   }
 
-  async function runPublish(project: Project, turn: Live, worker: string, version: Version) {
+  async function runPublish(project: Project, turn: Live, worker: string, wasLive: boolean) {
     let outcome: Outcome = { status: 'failed', code: 'publish_failed', refund: true }
-    const wasLive = Boolean((await store.publication(project.id))?.url)
     try {
       const { box } = await openBox(project.id, true)
       update(turn, { phase: 'building', preview: box.url })
+      // Read after opening the sandbox, which may have saved recovered work as a newer version.
+      const versionId = (await store.project(project.id))!.current_version_id!
       const files = await box.build()
       if (typeof files === 'string') outcome.code = files
       else {
         update(turn, { phase: 'uploading' })
-        const url = await publisher.deploy(worker, files)
-        await retry(() => store.setPublication(project.id, version.id, url))
+        const url = await publisher!.deploy(worker, files)
+        const recorded = await retry(() => store.setPublication(project.id, versionId, url))
+        if (recorded.length === 0) {
+          // takedown.ts removed the app during this upload, so it must not come back.
+          await publisher!.remove(worker)
+          throw new Error(`${worker} was taken down while it was being published`)
+        }
         outcome = { status: 'done', code: null, refund: false }
       }
     } catch (error) {
@@ -310,6 +354,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
 
   /** The Worker goes first: a row without a Worker is harmless, but a Worker without a row would be forgotten. */
   async function withdraw(projectId: string, worker: string) {
+    if (!publisher) throw new Error(`Cloudflare isn't set up, so ${worker} can't be taken offline`)
     await publisher.remove(worker)
     await store.deletePublication(projectId)
   }
@@ -329,6 +374,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
 
   return {
     withdraw,
+    canPublish: publisher !== null,
 
     /** Starts a chat turn that start_turn has already allowed. Returns at once; the work goes on. */
     startChat(project: Project, turnId: string, message: string) {
@@ -336,8 +382,8 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     },
 
     /** The name must already be reserved for this project. */
-    startPublish(project: Project, turnId: string, worker: string, version: Version) {
-      void runPublish(project, begin(turnId, project.id, 'Publish'), worker, version)
+    startPublish(project: Project, turnId: string, worker: string, wasLive: boolean) {
+      void runPublish(project, begin(turnId, project.id, 'Publish'), worker, wasLive)
     },
 
     /** Runs inside a publish turn, so it can't overlap a build or an upload. */
@@ -359,7 +405,8 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
         await store.markDeleting(project.id, false)
         return false
       }
-      await cleanUp((await store.project(project.id)) ?? project)
+      // Waits for a preview that is opening, whose new sandbox would otherwise be forgotten.
+      await locked(project.id, async () => cleanUp((await store.project(project.id)) ?? project))
       return true
     },
 
@@ -407,7 +454,12 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     /** At startup, nothing can really be running, so settle whatever the last process left behind. */
     async recover() {
       const turns = await store.runningTurns()
-      for (const turn of turns) await store.finishTurn(turn.id, 'interrupted', 'interrupted', true)
+      for (const turn of turns) {
+        await store.finishTurn(turn.id, 'interrupted', 'interrupted', true)
+        // A first publish may have put the app online without recording its address, where nobody could take it down.
+        const publication = turn.kind === 'publish' && turn.project_id ? await store.publication(turn.project_id) : null
+        if (publication && !publication.url) await withdraw(turn.project_id, publication.worker_name).catch((error) => console.error(`${publication.worker_name} was not cleaned up`, error))
+      }
       for (const project of await store.deletingProjects()) {
         await cleanUp(project).catch((error) => console.error(`Project ${project.id} was not fully deleted`, error))
       }
