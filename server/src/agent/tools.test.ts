@@ -49,19 +49,19 @@ test('F6: Tailwind directives that load code are refused in every kind of file',
 test('F6: the check stays fast on text made to slow it down', async () => {
   const start = Date.now()
   for (const content of ['@/*'.repeat(60_000), `${'@/*'.repeat(60_000)}*/`, '@/**/'.repeat(40_000), '/*@*/'.repeat(40_000)]) await use(memoryWorkspace(), 'write_files', { files: [{ path: 'src/a.css', content }] })
-  assert.ok((await use(memoryWorkspace(), 'write_files', { files: [{ path: 'index.html', content: 'style='.repeat(30_000) }] })).error) // too long for an HTML file
+  for (const content of ['&#'.repeat(90_000), '&commat;/*'.repeat(18_000)]) await use(memoryWorkspace(), 'write_files', { files: [{ path: 'index.html', content }] })
   assert.ok(Date.now() - start < 1_000, `took ${Date.now() - start} ms`)
   assert.ok((await use(memoryWorkspace(), 'write_files', { files: [{ path: 'src/a.css', content: 'a{content:"/*"} @plugin "./x.js"; /* */' }] })).error)
 })
 
-test('F6: an encoded style attribute, which Vite decodes and builds as CSS, is refused in HTML', async () => {
+test('F6: encoded CSS, which Vite decodes and builds, is refused in HTML', async () => {
   const hidden = `<div style="&#64;plugin './src/x.js'; background:url(x)"></div>`
   const workspace = memoryWorkspace({ 'index.html': '<p>' })
-  for (const content of [hidden, hidden.replace(' style="', "/STYLE = '").replace(')"', ")'").replaceAll("'./src/x.js'", 'x'), '<p style=&commat;plugin>']) assert.ok((await use(workspace, 'write_files', { files: [{ path: 'index.html', content }] })).error, content)
+  for (const content of [hidden, hidden.replace(' style="', "/STYLE = '").replace(')"', ")'").replaceAll("'./src/x.js'", 'x'), '<p style=&commat;plugin>', '<svg><style>&#64;plugin "./x";</style></svg>', '<svg><style>@&#112;lugin "./x";</style></svg>', '<svg><style>&#x40&sol;&ast;x*/config "./x";</style></svg>']) assert.ok((await use(workspace, 'write_files', { files: [{ path: 'index.html', content }] })).error, content)
   assert.ok((await use(workspace, 'edit_file', { path: 'index.html', old_text: '<p>', new_text: hidden })).error)
   assert.ok(!(await use(workspace, 'write_files', { files: [{ path: 'src/a.txt', content: hidden }] })).error)
   assert.ok((await use(workspace, 'rename_file', { from: 'src/a.txt', to: 'index.html' })).error)
-  assert.ok(!(await use(workspace, 'write_files', { files: [{ path: 'index.html', content: '<p style="color:red">Fish &amp; chips</p>' }, { path: 'src/A.tsx', content: 'const a = <p style={open&&big} />' }] })).error)
+  assert.ok(!(await use(workspace, 'write_files', { files: [{ path: 'index.html', content: '<p style="font-family:&quot;Arial&quot;">Fish &amp; chips &#128512; &#99999999;</p>' }, { path: 'src/A.tsx', content: 'const a = <p style={open&&big} />' }] })).error)
 })
 
 test('F6: one refused file means none are written', async () => {

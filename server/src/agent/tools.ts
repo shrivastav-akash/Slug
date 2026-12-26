@@ -111,7 +111,7 @@ async function execute(name: string, args: Record<string, unknown>, workspace: W
     }
     case 'rename_file': {
       const [from, to] = [writablePath(str(args, 'from')), writablePath(str(args, 'to'))]
-      if (/\.html?$/i.test(to)) checkContent(to, await workspace.read(from)) // HTML has a rule of its own
+      if (/\.html?$/i.test(to)) checkContent(to, await workspace.read(from)) // only HTML is decoded, so its text is checked again
       await workspace.rename(from, to)
       return `Renamed ${from} to ${to}.`
     }

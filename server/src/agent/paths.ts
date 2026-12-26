@@ -59,16 +59,19 @@ function loadsCode(content: string): boolean {
  * Every file is checked, because CSS can @import a file with any ending, such as "./a.ts".
  */
 export function checkContent(path: string, content: string) {
-  if (loadsCode(content)) {
+  // Vite decodes some parts of an HTML file and builds them as CSS, such as style attributes and <style> in an SVG.
+  if (loadsCode(content) || (/\.html?$/i.test(path) && loadsCode(decodeHtml(content)))) {
     throw new ToolError('@plugin and @config are not allowed. Use @theme and plain CSS instead.')
   }
-  // Vite decodes style attributes and builds them as CSS, so "&#64;plugin" there would load code too.
-  if (!/\.html?$/i.test(path)) return
-  if (content.length > 20_000) throw new ToolError('An HTML file can hold up to 20,000 characters. Put the rest in src/.')
-  if (/style\s*=\s*("[^"]*&|'[^']*&|[^\s"'>]*&)/i.test(content)) {
-    throw new ToolError('A style attribute in HTML can\'t contain "&". Put the styles in a CSS file instead.')
-  }
 }
+
+/** Decodes every character that a directive or a comment can be made of. The rest doesn't matter here. */
+const decodeHtml = (html: string) =>
+  html.replace(/&(?:#x([\da-f]+)|#(\d+)|(commat|sol|ast|midast));?/gi, (whole, hex, decimal, name) => {
+    if (name) return { commat: '@', sol: '/' }[name.toLowerCase() as string] ?? '*'
+    const code = hex ? parseInt(hex, 16) : Number(decimal)
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole
+  })
 
 export function checkPackages(names: string[]): string[] {
   if (!Array.isArray(names) || names.length === 0 || names.length > 10) {

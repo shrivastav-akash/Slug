@@ -159,7 +159,7 @@ export function createApp({ store, runner, limits, webOrigin, heartbeatMs = 15_0
         if (!(await store.reserveName(project.id, worker, version.id))) throw new HttpError(409, 'name_taken')
       }
     } catch (error) {
-      await store.finishTurn(turnId, 'failed', error instanceof HttpError ? error.code : 'publish_failed', true)
+      await runner.settle(turnId, { status: 'failed', code: error instanceof HttpError ? error.code : 'publish_failed', refund: true })
       throw error
     }
     runner.startPublish(project, turnId, worker, Boolean(existing?.url))

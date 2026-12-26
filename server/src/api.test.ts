@@ -952,3 +952,19 @@ async function refusing(status: number) {
   servers.push(server)
   return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
 }
+
+test('review: a database error while checking an interrupted restore never lets the half-replaced files through', async () => {
+  const me = await user()
+  const t = await api(twoStep)
+  const id = await built(t, me.token)
+  const started = await t.store.startTurn(me.id, id, 'restore', limits)
+  assert.ok('turn_id' in started)
+  ;[...t.memory.all.values()][0]!['src/App.tsx'] = 'half replaced'
+  await t.store.finishTurn(started.turn_id, 'interrupted', 'interrupted', true)
+  let failures = 1
+  const real = createStore(url, secret)
+  const restarted = await api(twoStep, { boxes: t.memory.boxes, store: { turns: (project) => (failures-- > 0 ? Promise.reject(new Error('database down')) : real.turns(project)) } })
+  assert.equal((await restarted.json(me.token, 'POST', `/projects/${id}/preview`)).status, 500)
+  assert.equal((await restarted.json(me.token, 'POST', `/projects/${id}/preview`)).status, 200)
+  assert.deepEqual([...t.memory.all.values()], [{ 'src/App.tsx': 'v0' }])
+})

@@ -101,13 +101,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
       if (!project) throw new Error('The project was deleted')
       const existing = project.sandbox_id ? await boxes.connect(project.sandbox_id, fresh) : null
       if (existing) {
-        const usable = await recoverFiles(project, existing).catch((error) => {
-          // Files that can't be saved, such as too many of them, must not lock the user out of the project.
-          if (mustRecover) throw error
-          console.error(`Unsaved work of ${projectId} was not recovered`, error)
-          return true
-        })
-        if (usable) return { box: existing, rebuilt: false }
+        if (await recoverFiles(project, existing, mustRecover)) return { box: existing, rebuilt: false }
         await boxes.kill(existing.id)
       }
       const box = await boxes.create()
@@ -128,7 +122,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
    * If a chat turn ended without saving, its files exist only in the sandbox, so save them now.
    * Returns false if a restore was interrupted: its files may be half replaced, so the sandbox can't be used.
    */
-  async function recoverFiles(project: Project, box: Box): Promise<boolean> {
+  async function recoverFiles(project: Project, box: Box, mustRecover: boolean): Promise<boolean> {
     const [turns, versions] = await Promise.all([store.turns(project.id), store.versions(project.id)])
     // Every turn after the last one with a version, not just the newest: a later turn may have failed before it could
     // save these files. Dates can't be compared, because recovered work is saved during the turn that follows.
@@ -138,7 +132,11 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     // Without a version to compare with, make sure that something was changed. The blank starter isn't work.
     if (chat && versions.length === 0 && !(await store.messages(project.id)).some(({ content }) => content.some((step) => step.type === 'function_call' && CHANGES.has(step.name)))) return true
     // If a restore follows an unsaved chat, saving is the safe choice: it only adds a version.
-    if (chat) await saveVersion(project.id, box, { turn: chat.id, label: 'Recovered work', passed: false })
+    if (chat) await saveVersion(project.id, box, { turn: chat.id, label: 'Recovered work', passed: false }).catch((error) => {
+      // Files that can't be saved, such as too many of them, must not lock the user out of the project.
+      if (mustRecover) throw error
+      console.error(`Unsaved work of ${project.id} was not recovered`, error)
+    })
     return Boolean(chat) || rebuilt.has(box.id) || !unsaved.some((turn) => turn.kind === 'restore')
   }
 
@@ -185,14 +183,17 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
     }
   }
 
-  async function finish(turn: Live, { status, code, refund }: Outcome) {
-    const { turnId } = turn.state
-    try {
-      await retry(() => store.finishTurn(turnId, status, code, refund))
-    } catch (error) {
+  /** Never throws: if the database is down, it keeps trying in the background. */
+  const settle = (turnId: string, { status, code, refund }: Outcome) =>
+    retry(() => store.finishTurn(turnId, status, code, refund)).catch((error) => {
       console.error(`Turn ${turnId} could not be finished yet`, error)
       void finishLater(turnId, status, code, refund)
-    }
+    })
+
+  async function finish(turn: Live, outcome: Outcome) {
+    const { turnId } = turn.state
+    const { status, code } = outcome
+    await settle(turnId, outcome)
     live.delete(turnId)
     send(turn, { type: 'end', status, code })
   }
@@ -399,6 +400,7 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
 
   return {
     withdraw,
+    settle,
     canPublish: publisher !== null,
 
     /** Starts a chat turn that start_turn has already allowed. Returns at once; the work goes on. */
@@ -416,9 +418,9 @@ export function createRunner({ store, boxes, model, publisher, limits, retryDela
       try {
         const publication = await store.publication(project.id)
         if (publication) await withdraw(project.id, publication.worker_name)
-        await store.finishTurn(turnId, 'done', null, false)
+        await settle(turnId, { status: 'done', code: null, refund: false })
       } catch (error) {
-        await store.finishTurn(turnId, 'failed', 'publish_failed', true).catch(() => void finishLater(turnId, 'failed', 'publish_failed', true))
+        await settle(turnId, { status: 'failed', code: 'publish_failed', refund: true })
         throw error
       }
     },

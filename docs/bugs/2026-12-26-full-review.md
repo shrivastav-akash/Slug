@@ -44,12 +44,14 @@ Also: the "waking up" wait now really stops after 100 seconds, a failed publish 
 | 28 | A blank "Recovered work" version after an early interruption (gap in 7) | Skipped unless a file was changed |
 | 29 | A refusal from Cloudflare looked like an expired sign-in | It is reported as a server problem, and logged |
 | 30 | The `@plugin` check could freeze the server for over 40 seconds (caused by 12) | Rewritten to take time in proportion to the file |
-| 31 | An encoded `style` attribute in `index.html` got around the same check. Confirmed with a real build | Refused in HTML files, also when renaming |
+| 31 | Encoded text in `index.html`, in a `style` attribute or a `<style>` inside an SVG, got around the same check. Confirmed with real builds | HTML is decoded before it is checked, also when renaming |
 | 32 | A long reply could end a turn as "too long" too early | Only the last request counts |
 | 33 | A chat that the model refused to summarise was stuck | It continues with the copied requests |
 | 34 | Renaming onto a path inside a file ended the turn (gap in 2) | Explained to the model |
 | 35 | The secret check missed comments, `export` and spaces (gap in 19) | Node reads the files |
 | 36 | Example apps could send a form to another site | `form-action 'none'` |
+
+A package's own build language, such as Stylus with `use()`, was not tried. It would be the same accepted risk as a package's CSS: code runs only inside that project's sandbox.
 
 Not covered by an automatic test: 25, 27, 35 (tried by hand) and 36.
 

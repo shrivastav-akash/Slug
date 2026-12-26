@@ -63,6 +63,7 @@ In this order. Details for each are in [DEPLOY.md](../DEPLOY.md). Checked agains
 **8. Decisions**
 - [ ] OK to stop giving a prompt back when the model already replied and files were kept? Today someone with a prompt could use failed turns to build for free. `constraints.md` protects these limits. Decide before inviting anyone
 - [ ] OK to change the login check in `store.ts`, so that a short Supabase outage isn't shown as "Your sign-in has expired"? `constraints.md` protects it
+- [ ] Your commits show your personal email on the public repository. To hide it in future commits, turn on **Keep my email addresses private** in GitHub and use the noreply address in git. Hiding it in old commits means rewriting the history
 - [ ] Read `constraints.md`, edit it, and remove the "Proposed" note
 - [ ] Look up the free daily request limit for Flash-Lite in AI Studio. The cap of 30 prompts a day needs about 180 requests
 - [ ] Look at the ten test apps by eye. "Pass" only means that they build
